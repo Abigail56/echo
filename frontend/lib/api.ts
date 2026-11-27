@@ -1,5 +1,7 @@
 import type { Echo, EchoInput, Message, PublicEcho, User } from '../types';
 export const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000/api/v1';
+export const LIVE_AVATAR_SELECTION_EVENT = 'echo:liveavatar-selection-changed';
+export const LIVE_AVATAR_MODE_REQUEST_EVENT = 'echo:liveavatar-mode-request';
 export function apiWebSocketUrl(path: string): string {
   const url = new URL(`${API_BASE_URL.replace(/\/$/, '')}${path}`, window.location.href);
   url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
@@ -70,6 +72,8 @@ export const auth = {
   register: (body: { name: string; email: string; password: string }) => request<User>('/auth/register', { method: 'POST', body: JSON.stringify(body) }),
   login: (body: { email: string; password: string }) => request<User>('/auth/login', { method: 'POST', body: JSON.stringify(body) }),
   logout: () => request('/auth/logout', { method: 'POST', body: '{}' }),
+  requestPasswordReset: (email: string) => request<{ message: string }>('/auth/password-reset/request', { method: 'POST', body: JSON.stringify({ email }) }),
+  confirmPasswordReset: (body: { token: string; password: string }) => request<{ message: string }>('/auth/password-reset/confirm', { method: 'POST', body: JSON.stringify(body) }),
 };
 export const echoes = {
   list: () => request<Echo[]>('/echoes'),
@@ -99,7 +103,7 @@ export const world = {
   dialogue: (id:string) => request<any>(`/world/agent-introductions/${id}/dialogue`, {method:'POST',body:'{}'}),
   run: (id:string) => request<any>(`/world/agent-introductions/${id}/run`, {method:'POST',body:'{}'}),
 };
-export type KnowledgeDocument = {
+export type UploadedDocument = {
   id: string;
   filename: string;
   visibility: 'private' | 'public';
@@ -110,8 +114,8 @@ export type KnowledgeDocument = {
 };
 
 export const documents = {
-  list: (echoId: string) => request<KnowledgeDocument[]>(`/studio/${encodeURIComponent(echoId)}/documents`),
-  upload: async (echoId: string, file: File, visibility: 'private' | 'public'): Promise<KnowledgeDocument> => {
+  list: (echoId: string) => request<UploadedDocument[]>(`/studio/${encodeURIComponent(echoId)}/documents`),
+  upload: async (echoId: string, file: File, visibility: 'private' | 'public'): Promise<UploadedDocument> => {
     const form = new FormData();
     form.append('file', file);
     form.append('visibility', visibility);
@@ -125,7 +129,7 @@ export const documents = {
     return response.json();
   },
   setVisibility: (echoId: string, documentId: string, visibility: 'private' | 'public') =>
-    request<KnowledgeDocument>(`/studio/${encodeURIComponent(echoId)}/documents/${encodeURIComponent(documentId)}`, {
+    request<UploadedDocument>(`/studio/${encodeURIComponent(echoId)}/documents/${encodeURIComponent(documentId)}`, {
       method: 'PATCH', body: JSON.stringify({ visibility }),
     }),
   remove: (echoId: string, documentId: string) =>

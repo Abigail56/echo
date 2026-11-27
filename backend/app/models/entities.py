@@ -14,6 +14,12 @@ class User(SQLModel, table=True):
     tavus_face_id: str | None = Field(default=None, max_length=64)
     created_at: datetime = Field(default_factory=now)
 
+class PasswordResetToken(SQLModel, table=True):
+    id: UUID = Field(default_factory=uuid4, primary_key=True)
+    user_id: UUID = Field(foreign_key="user.id", index=True)
+    token_hash: str = Field(max_length=64, unique=True, index=True)
+    expires_at: int
+
 class Echo(SQLModel, table=True):
     id: UUID = Field(default_factory=uuid4, primary_key=True)
     owner_id: UUID = Field(foreign_key="user.id", index=True)
@@ -49,7 +55,7 @@ class Memory(SQLModel, table=True):
     visibility: str = Field(default="private", max_length=12)
     created_at: datetime = Field(default_factory=now)
 
-class KnowledgeDocument(SQLModel, table=True):
+class UploadedDocument(SQLModel, table=True):
     """Extracted text only; uploaded source bytes are not retained."""
     id: UUID = Field(default_factory=uuid4, primary_key=True)
     echo_id: UUID = Field(foreign_key="echo.id", index=True)
@@ -162,5 +168,13 @@ class WorldRoom(SQLModel, table=True):
     id: UUID = Field(default_factory=uuid4, primary_key=True)
     owner_id: UUID = Field(foreign_key="user.id", index=True)
     name: str = Field(max_length=100)
-    access_code: str = Field(index=True, unique=True, max_length=20)
+    access_code: str = Field(index=True, unique=True, max_length=64)
+    created_at: datetime = Field(default_factory=now)
+
+
+class RoomMeetingNote(SQLModel, table=True):
+    id: UUID = Field(default_factory=uuid4, primary_key=True)
+    room_id: UUID = Field(foreign_key="worldroom.id", index=True)
+    owner_id: UUID = Field(foreign_key="user.id", index=True)
+    summary: str = Field(max_length=8000)
     created_at: datetime = Field(default_factory=now)

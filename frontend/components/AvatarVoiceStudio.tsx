@@ -1,6 +1,7 @@
 import { FormEvent, useCallback, useEffect, useRef, useState } from 'react';
+import Link from 'next/link';
 import type { Echo, Message } from '../types';
-import { API_BASE_URL, echoes } from '../lib/api';
+import { API_BASE_URL, echoes, LIVE_AVATAR_MODE_REQUEST_EVENT } from '../lib/api';
 import { openMicrophone } from '../lib/media';
 import Human3D from './Human3D';
 import AvatarCreator from './AvatarCreator';
@@ -301,15 +302,33 @@ export default function AvatarVoiceStudio() {
     ? level > 0.035 ? 'Listening · microphone active' : 'Microphone active · waiting for speech'
     : status;
 
+  function requestLiveMode(nextMode: 'FULL' | 'LITE') {
+    window.dispatchEvent(new CustomEvent(LIVE_AVATAR_MODE_REQUEST_EVENT, { detail: { mode: nextMode } }));
+  }
+
   return <section className="voice-studio" aria-label="Avatar voice studio">
-    <div className="voice-mode-switch" role="group" aria-label="Speaking mode">
-      <button type="button" className={mode === 'human' ? 'button' : 'button ghost'} onClick={() => void changeMode('human')}>Speak as Avatar</button>
-      <button type="button" className={mode === 'echo' ? 'button' : 'button ghost'} onClick={() => void changeMode('echo')}>Let ECHO Speak</button>
+    <div className="live-avatar-shortcuts" aria-labelledby="live-avatar-shortcuts-heading">
+      <div>
+        <h3 id="live-avatar-shortcuts-heading">Use your selected video avatar</h3>
+        <p className="muted">These actions use the LiveAvatar selected above—not the optional 3D demo below. Starting the session is a separate step and may use provider credits.</p>
+      </div>
+      <div className="voice-mode-switch" role="group" aria-label="Live video-avatar speaking mode">
+        <button type="button" className="button" onClick={() => requestLiveMode('LITE')}>Speak as Avatar</button>
+        <button type="button" className="button ghost" onClick={() => requestLiveMode('FULL')}>Let ECHO Speak</button>
+      </div>
     </div>
-    <Human3D talking={mouthOpen > 0.035} mouthOpen={mouthOpen} color="#4dd9ec" modelUrl={avatarModelUrl}/>
-    <div className="voice-status" role="status" aria-live="polite">
-      <span className={micActive && !muted || aiSpeaking ? 'voice-indicator active' : 'voice-indicator'} />
-      {visibleStatus}
+    <div className="local-voice-demo">
+      <h3>Optional local 3D voice demo</h3>
+      <p className="muted">This demo is separate from the video-avatar session. Microphone mode only animates a local 3D model; ECHO voice mode plays generated speech here. 3D rendering requires WebGL.</p>
+      <div className="voice-mode-switch" role="group" aria-label="Local 3D demo mode">
+        <button type="button" className={mode === 'human' ? 'button' : 'button ghost'} onClick={() => void changeMode('human')}>Microphone lip-sync demo</button>
+        <button type="button" className={mode === 'echo' ? 'button' : 'button ghost'} onClick={() => void changeMode('echo')}>ECHO voice demo</button>
+      </div>
+      <Human3D talking={mouthOpen > 0.035} mouthOpen={mouthOpen} color="#4dd9ec" modelUrl={avatarModelUrl}/>
+      <div className="voice-status" role="status" aria-live="polite">
+        <span className={micActive && !muted || aiSpeaking ? 'voice-indicator active' : 'voice-indicator'} />
+        {visibleStatus}
+      </div>
     </div>
 
     {mode === 'human' ? <div className="voice-controls">
@@ -340,6 +359,9 @@ export default function AvatarVoiceStudio() {
           {echoList.map(echo => <option key={echo.id} value={echo.id}>{echo.name}</option>)}
         </select>
       </label>
+      {echoLoaded && echoList.length === 0
+        ? <p className="muted" role="status">Create an ECHO profile before using ECHO voice mode. <Link className="text-link" href="/creator">Create an ECHO profile →</Link></p>
+        : null}
       <label>AI voice
         <select value={voice} onChange={event => setVoice(event.target.value)}>
           <option value="en-us">English · US</option>

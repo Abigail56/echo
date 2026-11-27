@@ -1,5 +1,6 @@
 import { FormEvent, useCallback, useEffect, useRef, useState } from 'react';
-import { fetchAvatarModel, importAvatarModel, liveAvatars, request, uploadAvatarPhoto } from '../lib/api';
+import Link from 'next/link';
+import { fetchAvatarModel, importAvatarModel, liveAvatars, LIVE_AVATAR_SELECTION_EVENT, request, uploadAvatarPhoto } from '../lib/api';
 import type { LiveAvatar } from '../lib/api';
 
 type AvatarGeneration = {
@@ -32,8 +33,10 @@ export default function AvatarCreator({ onModelUrl }: { onModelUrl: (url: string
   const [avatars, setAvatars] = useState<LiveAvatar[]>([]);
   const [configuredSlots, setConfiguredSlots] = useState<{ slot: number; available: boolean; message?: string | null }[]>([]);
   const [selectedAvatarId, setSelectedAvatarId] = useState('');
+  const [savingAvatarId, setSavingAvatarId] = useState('');
   const [personalAvatar, setPersonalAvatar] = useState<LiveAvatar | null>(null);
   const [photo, setPhoto] = useState<File | null>(null);
+  const [photoSource, setPhotoSource] = useState<'device' | 'webcam' | null>(null);
   const [cameraActive, setCameraActive] = useState(false);
   const [resolution, setResolution] = useState<720 | 1080>(720);
   const [consent, setConsent] = useState(false);
@@ -63,23 +66,25 @@ export default function AvatarCreator({ onModelUrl }: { onModelUrl: (url: string
 
   const refreshGeneration = useCallback(async () => {
     try {
-      const current = await request<AvatarGeneration>('/avatar/generation');
+      const current = await request<AvatarGeneration | null>('/avatar/generation');
       setGeneration(current);
     } catch (cause) {
-      if (messageFrom(cause) === 'No generated avatar exists yet.') {
-        setGeneration(null);
-        return;
-      }
       setError(messageFrom(cause));
     }
   }, []);
 
   const refreshCatalog = useCallback(async () => {
     try {
-      const catalog = await liveAvatars.list();
+      const [catalog, preference] = await Promise.all([
+        liveAvatars.list(),
+        liveAvatars.preference(),
+      ]);
       setAvatars(catalog.avatars);
       setConfiguredSlots(catalog.configured_slots || []);
-      setSelectedAvatarId(previous => previous || catalog.default_avatar_id || '');
+      const savedAvatarId = preference.avatar_id && catalog.avatars.some(avatar => avatar.id === preference.avatar_id)
+        ? preference.avatar_id
+        : catalog.default_avatar_id || '';
+      setSelectedAvatarId(previous => previous || savedAvatarId);
     } catch (cause) {
       setError(messageFrom(cause));
     }
@@ -213,6 +218,7 @@ export default function AvatarCreator({ onModelUrl }: { onModelUrl: (url: string
       return;
     }
     setPhoto(new File([blob], 'webcam-avatar.jpg', { type: 'image/jpeg' }));
+    setPhotoSource('webcam');
     setNotice('Webcam frame captured. Review it and submit with consent to create the avatar.');
     stopCamera();
   }
@@ -227,6 +233,7 @@ export default function AvatarCreator({ onModelUrl }: { onModelUrl: (url: string
       const avatar = await liveAvatars.createImage(photo, resolution, consent);
       setPersonalAvatar(avatar);
       setPhoto(null);
+      setPhotoSource(null);
       setConsent(false);
       setNotice(`LiveAvatar accepted the image. Training status: ${avatar.status}.`);
     } catch (cause) {
@@ -292,13 +299,18 @@ export default function AvatarCreator({ onModelUrl }: { onModelUrl: (url: string
   }
 
   async function selectAvatar(avatarId: string) {
-    setSelectedAvatarId(avatarId);
     setError('');
+    setNotice('');
+    setSavingAvatarId(avatarId);
     try {
       await liveAvatars.setPreference(avatarId);
-      setNotice('LiveAvatar selection saved. It will be used by the meeting preview.');
+      setSelectedAvatarId(avatarId);
+      window.dispatchEvent(new CustomEvent(LIVE_AVATAR_SELECTION_EVENT, { detail: { avatarId } }));
+      setNotice('Avatar saved and applied to the live session controls above. Select a speaking mode there, then start the session.');
     } catch (cause) {
       setError(messageFrom(cause));
+    } finally {
+      setSavingAvatarId('');
     }
   }
 
@@ -329,6 +341,7 @@ export default function AvatarCreator({ onModelUrl }: { onModelUrl: (url: string
       const result = await uploadAvatarPhoto(photo, 'female');
       setGeneration(result);
       setPhoto(null);
+      setPhotoSource(null);
       setConsent(false);
       setNotice('Photo submitted to the optional Avatar SDK 3D service.');
     } catch (cause) {
@@ -379,10 +392,18 @@ export default function AvatarCreator({ onModelUrl }: { onModelUrl: (url: string
         {cameraActive ? <button className="button ghost" type="button" onClick={stopCamera}>Stop webcam</button> : null}
       </div>
       <form onSubmit={event => void createVideoAvatar(event)}>
-        <label>Photo (JPEG or PNG)
-          <input type="file" accept="image/jpeg,image/png" onChange={event => setPhoto(event.target.files?.[0] || null)} disabled={busy || !videoProviderReady} />
+        <label>Choose a photo file (JPEG or PNG)
+          <input type="file" accept="image/jpeg,image/png" onChange={event => {
+            const file = event.target.files?.[0] || null;
+            setPhoto(file);
+            setPhotoSource(file ? 'device' : null);
+          }} disabled={busy} />
         </label>
-        {photo ? <p className="muted" role="status">Selected: {photo.name} ({Math.round(photo.size / 1024)} KB)</p> : null}
+        {photo ? <p className="muted" role="status">
+          {photoSource === 'webcam' ? 'Webcam capture ready' : 'Selected photo'}: {photo.name} ({Math.round(photo.size / 1024)} KB).
+          {photoSource === 'webcam' ? ' The file picker can still say “No file chosen”; choose a file above to replace this captured photo.' : ''}
+        </p> : null}
+        {photo && !videoProviderReady ? <p className="muted" role="status">Your photo is selected locally. Avatar creation will be available when LiveAvatar is ready.</p> : null}
         <label>Training resolution
           <select value={resolution} onChange={event => setResolution(Number(event.target.value) as 720 | 1080)}>
             <option value={720}>720p</option><option value={1080}>1080p (Business/Enterprise plan required)</option>
@@ -481,9 +502,17 @@ export default function AvatarCreator({ onModelUrl }: { onModelUrl: (url: string
           {avatar.configured_model ? <small>Model: {avatar.configured_model}</small> : null}
           {avatar.configured_model_supported === false ? <small role="alert">This model is not supported by LiveAvatar.</small> : null}
           {avatar.configured_voice_id ? <small>Configured LiveAvatar voice</small> : null}
-          <button type="button" className="button ghost" onClick={() => void selectAvatar(avatar.id)}>{selectedAvatarId === avatar.id ? 'Selected' : 'Use this avatar'}</button>
+          <button
+            type="button"
+            className="button ghost"
+            onClick={() => void selectAvatar(avatar.id)}
+            disabled={Boolean(savingAvatarId)}
+          >
+            {savingAvatarId === avatar.id ? 'Saving…' : selectedAvatarId === avatar.id ? 'Selected' : 'Use this avatar'}
+          </button>
         </article>)}
       </div>
+      {selectedAvatarId ? <Link className="button avatar-use-live-link" href="/avatar-lab#video-presence">Open live session controls ↑</Link> : null}
       {configuredSlots.some(slot => !slot.available) ? <div className="voice-status" role="status">
         {configuredSlots.filter(slot => !slot.available).map(slot => <p key={slot.slot}>Configured avatar {slot.slot} is unavailable: {slot.message}</p>)}
       </div> : null}
@@ -507,7 +536,11 @@ export default function AvatarCreator({ onModelUrl }: { onModelUrl: (url: string
       </div>
       <form onSubmit={event => void create3dAvatar(event)}>
         <label>Photo for optional Avatar SDK 3D generation
-          <input type="file" accept="image/jpeg,image/png" onChange={event => setPhoto(event.target.files?.[0] || null)} disabled={busy || !avatarSdkConfigured} />
+          <input type="file" accept="image/jpeg,image/png" onChange={event => {
+            const file = event.target.files?.[0] || null;
+            setPhoto(file);
+            setPhotoSource(file ? 'device' : null);
+          }} disabled={busy || !avatarSdkConfigured} />
         </label>
         {!avatarSdkEnabled ? <p className="muted">Avatar SDK is optional and disabled. GLB import remains available without it.</p> : null}
         {avatarSdkEnabled && !avatarSdkConfigured ? <p className="muted">Set AVATAR_SDK_CLIENT_ID and AVATAR_SDK_CLIENT_SECRET to use optional 3D generation.</p> : null}

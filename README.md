@@ -26,7 +26,7 @@ The original fibre-optic line artwork lives at `frontend/public/echo-fiber-trail
 
 ## Not yet implemented
 
-End-to-end live video streaming has not been verified in this environment during this update. LiveAvatar photo-avatar creation is currently an Alpha image API, not video/webcam-recording upload. Tavus face/voice training is available only through the provider's public-HTTPS-media URL APIs and has not been live-tested here. A native OS virtual camera, autonomous Google Meet/Zoom/Teams attendance, ECHO World distribution of personal models, autonomous agent negotiations, push notifications, moderation queues, payment processing, GDPR-grade data export/deletion workflows, production monitoring, and production security audit are not claimed as finished.
+Room camera capture and peer-to-peer video controls are implemented, but end-to-end video has not been verified with two devices in this environment. LiveAvatar photo-avatar creation is currently an Alpha image API, not video/webcam-recording upload. Tavus face/voice training is available only through the provider's public-HTTPS-media URL APIs and has not been live-tested here. A native OS virtual camera, autonomous Google Meet/Zoom/Teams attendance, ECHO World distribution of personal models, autonomous agent negotiations, push notifications, moderation queues, payment processing, GDPR-grade data export/deletion workflows, production monitoring, and production security audit are not claimed as finished.
 
 ## Quick start (Ubuntu, Docker)
 
@@ -48,6 +48,58 @@ To inspect logs: `docker compose logs -f backend`.
 
 To let users on your tailnet access ECHO over private HTTPS, follow the
 [Tailscale setup](docs/TAILSCALE.md).
+
+### ECHO World meeting rooms
+
+Room owners can create a room invite link from `/world/rooms`. Invites are
+high-entropy bearer links: anyone who has the link can join, and creating a
+replacement link revokes the previous one. The invite is kept in the URL
+fragment and is sent only during the room WebSocket join. Share links privately.
+
+The current deployment is Tailscale-only, so invitees must be able to reach the
+tailnet hostname. For a future custom domain, use HTTPS and set `FRONTEND_URL`
+to the exact public origin and `NEXT_PUBLIC_API_URL` to the reachable HTTPS API
+URL when building the frontend. The reverse proxy must support WebSocket
+upgrades; keep the database and backend private. A custom domain does not by
+itself make the app production-ready: complete the public-deployment security
+checklist below before opening it to the internet.
+
+Room voice and optional live camera are peer-to-peer. The camera is off by
+default; the browser requests camera permission only after a participant turns
+it on. Audio/video are sent directly between room participants and are not
+recorded or stored by ECHO. This mesh is intended for small groups of about
+2–4 people, uses a public STUN server, and may fail on networks that require a
+TURN relay. It is not a virtual camera or a Google Meet/Zoom/Teams bot.
+ECHO's voice agent is host-controlled, speaks only after the host asks it, and uses the selected ECHO's profile and public
+knowledge; private memories are not sent to the meeting agent. The AI
+note-taker is separate from audio recording: every connected attendee must
+explicitly opt in before speech recognition starts. Browser speech-recognition
+services may process audio outside ECHO. Every attendee must also start
+recognition on their own device. Transcript text passes through ECHO in memory
+and is sent to the configured AI provider only when the host saves notes; ECHO
+stores the summary for the host and does not retain raw audio or transcript.
+Speech recognition is browser-dependent, and the feature is unavailable when
+the browser does not support it.
+
+Room chat also supports speech-to-text messages and short playable voice
+messages. Voice clips are relayed through ECHO in memory and are not saved.
+Browser speech recognition may process audio through the browser's speech
+service; recognized text is shared with the room. Translation is optional and
+requires each speaker and each recipient to opt in. When enabled, recognized
+text is sent to the configured AI provider for translation into each recipient's
+selected language. Translated text can be read aloud with the browser's
+speech-synthesis feature; translated audio is not stored. Browser support and
+available speech voices vary.
+
+### Password reset email
+
+Forgot-password links are sent only when SMTP is configured on the backend. Set
+`SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, and `SMTP_FROM` in the
+root `.env`; use `SMTP_USE_SSL=true` for implicit TLS (typically port 465), or
+leave it false for STARTTLS (typically port 587). Keep credentials out of
+source control. `FRONTEND_URL` must be the exact HTTPS URL users open so reset
+links return to the correct app. Reset tokens are single-use, expire after 30
+minutes, and are stored only as hashes.
 
 ## LiveAvatar provider setup and verified scope
 
@@ -108,7 +160,11 @@ Tests: `cd backend && pytest -q`.
 ## Immersive additions
 - `/avatar-lab`: 3D procedural human and speech animation demo.
 - `/meeting`: browser avatar video stream demo; not a video-conference bot.
-- `/world/rooms`: authenticated WebSocket live text rooms.
+- `/world/rooms`: invited ECHO World rooms with peer voice and optional
+  peer-to-peer camera video, speech-to-text and playable voice chat, opt-in
+  per-attendee translation, a host-directed ECHO voice agent, and consent-gated
+  AI meeting summaries. This is not a Google Meet/Zoom/Teams bot or a
+  provider-backed live-video avatar.
 - `/world/inbox`: approved AI-to-AI dialogue; requires AI_API_KEY for model replies.
 
 Read `IMPLEMENTATION_STATUS.md` for exact limitations and production checklist.

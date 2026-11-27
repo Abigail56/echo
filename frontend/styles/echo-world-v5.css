@@ -54,6 +54,19 @@
 .world-v5-room-list { border-top: 0; }
 .world-v5-room-list .room-row { border: 1px solid #ffffff1c; border-radius: 12px; margin-bottom: 9px; padding: 18px; background: #171624; }
 .world-v5-room-list .room-row:hover { border-color: #af94ec6b; background: #201b31; }
+.world-v5-room-list .community-copy { display: grid; gap: 5px; min-width: 0; }
+.world-v5-room-list .community-arrow { display: flex; align-items: center; gap: 12px; }
+.world-v5-room-list .community-arrow > a { white-space: nowrap; }
+.room-invite-card { display: grid; gap: 10px; margin-top: 16px; padding: 18px; border: 1px solid #b89df246; border-radius: 13px; background: #171624; }
+.room-invite-card label { font-weight: 600; }
+.room-invite-card > div { display: flex; gap: 10px; }
+.room-invite-card input { flex: 1; min-width: 0; padding: 11px 13px; border: 1px solid #ffffff35; border-radius: 9px; background: #0e0f19; color: #fff; }
+.room-invite-card p { margin: 0; font-size: .75rem; line-height: 1.6; }
+.room-guest-join { display: grid; gap: 16px; padding-top: 48px; }
+.room-guest-join h1, .room-guest-join p { margin: 0; }
+.room-guest-join form { display: grid; gap: 12px; }
+.room-guest-join form input { min-height: 48px; padding: 11px 14px; border: 1px solid #ffffff35; border-radius: 9px; background: #0e0f19; color: #fff; }
+.room-guest-join .button { justify-self: start; }
 .world-v5-note { margin-top: 23px; color: #a9a2b8; font-size: .76rem; line-height: 1.65; }
 .world-v5 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; border: 0; }
 @media (max-width: 970px) {
@@ -75,4 +88,7 @@
   .world-v5-rooms-hero h1 { font-size: clamp(2.6rem,11vw,4rem); }
   .world-v5-room-create .room-create-actions { flex-direction: column; }
   .world-v5-room-list .room-row { padding: 13px 10px; }
+  .world-v5-room-list .community-arrow { grid-column: 3; align-items: flex-start; flex-direction: column; gap: 7px; }
+  .room-invite-card > div { flex-direction: column; }
+  .room-invite-card .button { width: 100%; }
 }

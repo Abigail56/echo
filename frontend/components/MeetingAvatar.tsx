@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import Link from 'next/link';
 import {
   LiveAvatarSession,
   SessionEvent,
@@ -7,7 +8,12 @@ import {
 } from '@heygen/liveavatar-web-sdk';
 import { useDaily, useMeetingState } from '@daily-co/daily-react';
 import { Room, RoomEvent, Track } from 'livekit-client';
-import { echoes, liveAvatars } from '../lib/api';
+import {
+  echoes,
+  liveAvatars,
+  LIVE_AVATAR_MODE_REQUEST_EVENT,
+  LIVE_AVATAR_SELECTION_EVENT,
+} from '../lib/api';
 import { CVIProvider } from '../app/components/cvi/components/cvi-provider';
 import { Conversation as TavusConversation } from '../app/components/cvi/components/conversation';
 import type {
@@ -163,6 +169,9 @@ export default function MeetingAvatar() {
   const providerRef = useRef<Provider>('liveavatar');
   const modeRef = useRef<Mode>('FULL');
   const endingRef = useRef(false);
+  const sessionGenerationRef = useRef(0);
+  const startingSessionRef = useRef(false);
+  const stopPromiseRef = useRef<Promise<void> | null>(null);
   const socketReadyRef = useRef(false);
   const reconnectAttemptsRef = useRef(0);
   const reconnectTimerRef = useRef<number | null>(null);
@@ -200,6 +209,43 @@ export default function MeetingAvatar() {
   const [tavusConversationId, setTavusConversationId] = useState('');
   const [error, setError] = useState('');
 
+  useEffect(() => {
+    const handleAvatarSelection = (event: Event) => {
+      const avatarId = (event as CustomEvent<{ avatarId?: unknown }>).detail?.avatarId;
+      if (typeof avatarId !== 'string' || !avatarId) return;
+      if (active || connecting) {
+        setError('End the current session before changing its avatar.');
+        return;
+      }
+      setProvider('liveavatar');
+      setAvatarId(avatarId);
+      setError('');
+      setStatus('Selected LiveAvatar is ready. Choose a speaking mode and start the session.');
+    };
+    const handleModeRequest = (event: Event) => {
+      const requestedMode = (event as CustomEvent<{ mode?: unknown }>).detail?.mode;
+      if (requestedMode !== 'FULL' && requestedMode !== 'LITE') return;
+      if (active || connecting) {
+        setError('End the current session before changing speaking mode.');
+        document.getElementById('video-presence')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        return;
+      }
+      setProvider('liveavatar');
+      setMode(requestedMode);
+      setError('');
+      setStatus(requestedMode === 'LITE'
+        ? 'Speak as Avatar selected · your microphone will drive the LiveAvatar session after you start it.'
+        : 'Let ECHO Speak selected · LiveAvatar will manage the AI conversation after you start it.');
+      document.getElementById('video-presence')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    };
+    window.addEventListener(LIVE_AVATAR_SELECTION_EVENT, handleAvatarSelection);
+    window.addEventListener(LIVE_AVATAR_MODE_REQUEST_EVENT, handleModeRequest);
+    return () => {
+      window.removeEventListener(LIVE_AVATAR_SELECTION_EVENT, handleAvatarSelection);
+      window.removeEventListener(LIVE_AVATAR_MODE_REQUEST_EVENT, handleModeRequest);
+    };
+  }, [active, connecting]);
+
   const refreshProviderData = useCallback(async () => {
     setError('');
     try {
@@ -217,13 +263,16 @@ export default function MeetingAvatar() {
           liveAvatars.preference(),
         ]);
         const liveFaces = available.avatars.filter(item => item.provider === 'liveavatar' && item.selectable);
-        setAvatarId(previous => (
-          previous && liveFaces.some(item => item.id === previous)
+        setAvatarId(previous => {
+          if (liveProvider?.sandbox) {
+            return liveFaces.find(item => item.id === SANDBOX_AVATAR_ID)?.id || '';
+          }
+          return previous && liveFaces.some(item => item.id === previous)
             ? previous
             : preference.avatar_id && liveFaces.some(item => item.id === preference.avatar_id)
               ? preference.avatar_id
-              : liveProvider?.default_avatar_id || liveFaces[0]?.id || ''
-        ));
+              : liveProvider?.default_avatar_id || liveFaces[0]?.id || '';
+        });
         try {
           const profiles = await echoes.list();
           setEchoProfiles(profiles);
@@ -335,8 +384,12 @@ export default function MeetingAvatar() {
     if (context && context.state !== 'closed') await context.close();
   }, []);
 
-  const stopSession = useCallback(async () => {
+  const stopSession = useCallback((): Promise<void> => {
+    if (stopPromiseRef.current) return stopPromiseRef.current;
     endingRef.current = true;
+    sessionGenerationRef.current += 1;
+    let operation: Promise<void>;
+    operation = (async () => {
     socketReadyRef.current = false;
     if (utteranceRef.current && socketRef.current?.readyState === WebSocket.OPEN) {
       flushLiteAudio(socketRef.current, true);
@@ -388,17 +441,15 @@ export default function MeetingAvatar() {
     if (audioRef.current) audioRef.current.srcObject = null;
 
     const sessionId = sessionIdRef.current;
-    sessionIdRef.current = '';
     setConnecting(false);
     if (sessionId) {
       try {
         if (providerRef.current === 'tavus') {
           await liveAvatars.endTavusConversation(sessionId);
-        } else if (modeRef.current === 'LITE') {
-          await liveAvatars.stop(sessionId);
         } else {
-          await liveAvatars.markClosed(sessionId);
+          await liveAvatars.stop(sessionId);
         }
+        if (sessionIdRef.current === sessionId) sessionIdRef.current = '';
       } catch (cause) {
         setError(`Could not confirm provider session termination: ${messageFrom(cause)}`);
       }
@@ -413,6 +464,15 @@ export default function MeetingAvatar() {
     setStreamReady(false);
     setConnectionState('Not connected');
     setStatus('Session stopped');
+    })()
+      .catch(cause => {
+        setError(`Session cleanup failed: ${messageFrom(cause)}`);
+      })
+      .finally(() => {
+        if (stopPromiseRef.current === operation) stopPromiseRef.current = null;
+      });
+    stopPromiseRef.current = operation;
+    return operation;
   }, [flushLiteAudio, stopLiteAudio]);
 
   const onTavusConnected = useCallback(() => {
@@ -431,26 +491,11 @@ export default function MeetingAvatar() {
   const onTavusError = useCallback(async (cause: unknown) => {
     if (endingRef.current) return;
     const detail = `Tavus media connection failed: ${messageFrom(cause)}`;
-    const sessionId = sessionIdRef.current;
-    if (sessionId && providerRef.current === 'tavus') {
-      try {
-        await liveAvatars.endTavusConversation(sessionId);
-      } catch (cleanupError) {
-        setError(`${detail} Provider session cleanup also failed: ${messageFrom(cleanupError)}`);
-      }
-    }
-    tavusMicStreamRef.current?.getTracks().forEach(track => track.stop());
-    tavusMicStreamRef.current = null;
-    sessionIdRef.current = '';
-    setConversationUrl('');
-    setTavusConversationId('');
-    setActive(false);
-    setConnecting(false);
-    setStreamReady(false);
+    await stopSession();
+    setError(previous => previous ? `${detail} ${previous}` : detail);
     setConnectionState('Failed');
     setStatus('Tavus call did not connect. Confirm camera/microphone permissions and retry.');
-    setError(previous => previous || detail);
-  }, []);
+  }, [stopSession]);
 
   useEffect(() => {
     void refreshProviderData();
@@ -498,7 +543,10 @@ export default function MeetingAvatar() {
     return selectedDevice;
   }
 
-  async function startFullMode(deviceId: string) {
+  const isCurrentSessionStart = (generation: number) =>
+    sessionGenerationRef.current === generation && !endingRef.current;
+
+  async function startFullMode(deviceId: string, generation: number) {
     const result = await liveAvatars.createSession(
       'FULL',
       avatarId,
@@ -514,38 +562,54 @@ export default function MeetingAvatar() {
     setSandbox(result.sandbox);
     providerRef.current = 'liveavatar';
     modeRef.current = 'FULL';
+    if (!isCurrentSessionStart(generation)) {
+      await liveAvatars.stop(result.session_id);
+      if (sessionIdRef.current === result.session_id) sessionIdRef.current = '';
+      return;
+    }
     const session = new LiveAvatarSession(result.session_token, {
       autoKeepAlive: true,
       voiceChat: { ...(deviceId ? { deviceId } : {}) },
     });
     fullSessionRef.current = session;
     session.on(SessionEvent.SESSION_STATE_CHANGED, state => {
+      if (!isCurrentSessionStart(generation)) return;
       setConnectionState(state);
       if (state === SessionState.CONNECTED) {
         setActive(true);
         setStatus('LiveAvatar FULL session connected · AI-operated conversation is active.');
-        void liveAvatars.markStarted(result.session_id).catch(cause => setError(messageFrom(cause)));
+        void liveAvatars.markStarted(result.session_id).catch(cause => setError(`Could not record LiveAvatar session start: ${messageFrom(cause)}`));
       }
     });
     session.on(SessionEvent.SESSION_STREAM_READY, () => {
-      if (videoRef.current) {
-        videoRef.current.muted = false;
-        session.attach(videoRef.current);
-        void videoRef.current.play().catch(() => setError('Avatar video is ready, but playback needs a user click.'));
-      }
+      if (!isCurrentSessionStart(generation)) return;
       setStreamReady(true);
     });
-    session.on(SessionEvent.SESSION_CONNECTION_QUALITY_CHANGED, nextQuality => setQuality(String(nextQuality)));
+    session.on(SessionEvent.SESSION_CONNECTION_QUALITY_CHANGED, nextQuality => {
+      if (isCurrentSessionStart(generation)) setQuality(String(nextQuality));
+    });
     session.on(SessionEvent.SESSION_DISCONNECTED, () => {
-      if (!endingRef.current) {
+      if (isCurrentSessionStart(generation)) {
         setActive(false);
         setStreamReady(false);
         setConnectionState('Disconnected');
         setStatus('LiveAvatar disconnected. Stop the session and reconnect.');
-        void liveAvatars.markClosed(result.session_id).catch(cause => setError(messageFrom(cause)));
+        void liveAvatars.stop(result.session_id).then(() => {
+          if (sessionIdRef.current === result.session_id) sessionIdRef.current = '';
+        }).catch(cause => setError(`Could not stop disconnected LiveAvatar session: ${messageFrom(cause)}`));
       }
     });
     await session.start();
+    if (!isCurrentSessionStart(generation)) {
+      try {
+        await session.stop();
+      } finally {
+        await liveAvatars.stop(result.session_id);
+        if (sessionIdRef.current === result.session_id) sessionIdRef.current = '';
+        if (fullSessionRef.current === session) fullSessionRef.current = null;
+      }
+      return;
+    }
     if (session.voiceChat.state !== VoiceChatState.ACTIVE) {
       throw new Error('LiveAvatar connected, but the microphone could not start. Choose another input and retry.');
     }
@@ -553,6 +617,38 @@ export default function MeetingAvatar() {
     setMuted(session.voiceChat.isMuted);
     setConnectionState('Connected');
     setStatus('FULL mode connected · LiveAvatar manages speech recognition, conversation and voice.');
+  }
+
+  useEffect(() => {
+    if (!active || !streamReady || provider !== 'liveavatar') return;
+    const session = fullSessionRef.current;
+    const video = videoRef.current;
+    if (!session || !video) return;
+
+    try {
+      video.muted = false;
+      session.attach(video);
+      void video.play().catch(() => setError('Avatar media is ready, but your browser needs a click on “Enable avatar sound” to play it.'));
+    } catch (cause) {
+      setStreamReady(false);
+      setError(`LiveAvatar video could not be attached: ${messageFrom(cause)}`);
+    }
+  }, [active, provider, streamReady]);
+
+  async function enableAvatarSound() {
+    const video = videoRef.current;
+    if (!video) {
+      setError('Avatar media is not ready yet. Wait for the provider stream, then try again.');
+      return;
+    }
+    video.muted = false;
+    try {
+      await video.play();
+      setError('');
+      setStatus('Avatar playback enabled. Speak to the avatar and check your system output volume.');
+    } catch (cause) {
+      setError(`The browser could not start avatar playback: ${messageFrom(cause)}`);
+    }
   }
 
   async function startLiteAudio(stream: MediaStream) {
@@ -601,20 +697,35 @@ export default function MeetingAvatar() {
     zeroGainRef.current = zeroGain;
   }
 
-  async function startLiteMode() {
+  async function startLiteMode(generation: number) {
     const capture = await openMicrophone(microphoneId);
+    if (!isCurrentSessionStart(generation)) {
+      capture.stream.getTracks().forEach(track => track.stop());
+      return;
+    }
     micStreamRef.current = capture.stream;
     if (capture.deviceId) setMicrophoneId(capture.deviceId);
     setMicrophones(await navigator.mediaDevices.enumerateDevices().then(devices => devices.filter(device => device.kind === 'audioinput')));
+    if (!isCurrentSessionStart(generation)) {
+      await stopLiteAudio();
+      return;
+    }
     const result = await liveAvatars.createSession('LITE', avatarId) as LiveAvatarLiteSession;
     sessionIdRef.current = result.session_id;
     setSandbox(result.sandbox);
     providerRef.current = 'liveavatar';
     modeRef.current = 'LITE';
+    if (!isCurrentSessionStart(generation)) {
+      await liveAvatars.stop(result.session_id);
+      if (sessionIdRef.current === result.session_id) sessionIdRef.current = '';
+      await stopLiteAudio();
+      return;
+    }
     setStatus('Joining LiveAvatar LITE video room…');
     const room = new Room({ adaptiveStream: true, dynacast: true });
     roomRef.current = room;
     room.on(RoomEvent.TrackSubscribed, (track, _publication, participant) => {
+      if (!isCurrentSessionStart(generation)) return;
       if (track.kind === Track.Kind.Video && videoRef.current) {
         track.attach(videoRef.current);
         videoRef.current.muted = true;
@@ -623,25 +734,35 @@ export default function MeetingAvatar() {
         setStatus(`LiveAvatar video received from ${participant.identity}.`);
       } else if (track.kind === Track.Kind.Audio && audioRef.current) {
         track.attach(audioRef.current);
-        audioRef.current.muted = true;
+        audioRef.current.muted = false;
         void audioRef.current.play().catch(() => setError('Avatar audio is ready, but playback needs a user click.'));
       }
     });
     room.on(RoomEvent.Reconnecting, () => {
+      if (!isCurrentSessionStart(generation)) return;
       setConnectionState('Reconnecting video transport…');
       setStatus('LiveKit is recovering the video connection.');
     });
     room.on(RoomEvent.Reconnected, () => {
+      if (!isCurrentSessionStart(generation)) return;
       setConnectionState('Connected');
       setStatus('LiveAvatar video connection recovered.');
     });
     room.on(RoomEvent.Disconnected, () => {
-      if (!endingRef.current) {
+      if (isCurrentSessionStart(generation)) {
         setConnectionState('Disconnected');
         setStatus('LiveKit disconnected. The avatar video connection was lost.');
+        void liveAvatars.stop(result.session_id).then(() => {
+          if (sessionIdRef.current === result.session_id) sessionIdRef.current = '';
+        }).catch(cause => setError(`Could not stop disconnected LiveAvatar session: ${messageFrom(cause)}`));
       }
     });
     await room.connect(result.livekit_url, result.livekit_client_token);
+    if (!isCurrentSessionStart(generation)) {
+      room.disconnect();
+      if (roomRef.current === room) roomRef.current = null;
+      return;
+    }
     setConnectionState('Video transport connected · connecting audio control…');
     if (!result.ws_url || !result.ws_url.startsWith('wss://')) {
       throw new Error('LiveAvatar did not return a secure audio-control WebSocket URL.');
@@ -656,6 +777,14 @@ export default function MeetingAvatar() {
       }, 15000);
 
       const connectSocket = () => {
+        if (!isCurrentSessionStart(generation)) {
+          if (!settled) {
+            settled = true;
+            window.clearTimeout(timeoutId);
+            reject(new Error('LiveAvatar session startup was cancelled.'));
+          }
+          return;
+        }
         const socket = new WebSocket(result.ws_url as string);
         socketRef.current = socket;
         socket.onmessage = event => {
@@ -681,6 +810,7 @@ export default function MeetingAvatar() {
               window.clearTimeout(timeoutId);
               resolve();
             }
+            if (!isCurrentSessionStart(generation)) return;
             void startLiteAudio(capture.stream).catch(cause => {
               setError(`Could not start microphone audio processing: ${messageFrom(cause)}`);
               void stopSession();
@@ -725,11 +855,23 @@ export default function MeetingAvatar() {
           queuedAudioBytesRef.current = 0;
           utteranceRef.current = '';
           firstAudioChunkRef.current = true;
-          if (endingRef.current) return;
+          if (!isCurrentSessionStart(generation)) {
+            if (!settled) {
+              settled = true;
+              window.clearTimeout(timeoutId);
+              reject(new Error('LiveAvatar session startup was cancelled.'));
+            }
+            return;
+          }
           setConnectionState('Reconnecting audio control…');
           const attempt = ++reconnectAttemptsRef.current;
           if (attempt > 5) {
             setError('LiveAvatar audio control could not reconnect after five attempts. Stop the session before retrying.');
+            if (!settled) {
+              settled = true;
+              window.clearTimeout(timeoutId);
+              reject(new Error('LiveAvatar audio control could not reconnect after five attempts.'));
+            }
             return;
           }
           reconnectTimerRef.current = window.setTimeout(connectSocket, Math.min(750 * (2 ** (attempt - 1)), 12000));
@@ -737,27 +879,39 @@ export default function MeetingAvatar() {
       };
       connectSocket();
     });
+    if (!isCurrentSessionStart(generation)) return;
     setActive(true);
     setMuted(false);
     setConnectionState('Connected');
     setStatus(capture.usedFallback ? `LITE connected · using ${capture.label}; original microphone audio drives lip-synced avatar video.` : 'LITE connected · original microphone audio drives lip-synced avatar video.');
   }
 
-  async function startTavus() {
+  async function startTavus(generation: number) {
     if (!providerStatus?.tavus.pal_accessible) {
       throw new Error(providerStatus?.tavus.message || 'Tavus PAL access is unavailable.');
     }
     const capture = await openMicrophone(microphoneId);
+    if (!isCurrentSessionStart(generation)) {
+      capture.stream.getTracks().forEach(track => track.stop());
+      return;
+    }
     tavusMicStreamRef.current = capture.stream;
     if (capture.deviceId) setMicrophoneId(capture.deviceId);
     tavusStartedAtRef.current = performance.now();
     const response = await liveAvatars.createTavusConversation(faceId || undefined);
-    if (!response.conversation_url) throw new Error('Tavus did not return a conversation URL.');
-    const url = new URL(response.conversation_url);
-    if (url.protocol !== 'https:') throw new Error('Tavus returned an unsupported conversation URL.');
     sessionIdRef.current = response.conversation_id;
     providerRef.current = 'tavus';
     modeRef.current = 'FULL';
+    if (!isCurrentSessionStart(generation)) {
+      await liveAvatars.endTavusConversation(response.conversation_id);
+      if (sessionIdRef.current === response.conversation_id) sessionIdRef.current = '';
+      tavusMicStreamRef.current?.getTracks().forEach(track => track.stop());
+      tavusMicStreamRef.current = null;
+      return;
+    }
+    if (!response.conversation_url) throw new Error('Tavus did not return a conversation URL.');
+    const url = new URL(response.conversation_url);
+    if (url.protocol !== 'https:') throw new Error('Tavus returned an unsupported conversation URL.');
     setConversationUrl(url.href);
     setTavusConversationId(response.conversation_id);
     setActive(true);
@@ -767,6 +921,7 @@ export default function MeetingAvatar() {
   }
 
   async function startSession() {
+    if (startingSessionRef.current || stopPromiseRef.current || sessionIdRef.current || active || connecting) return;
     if (provider === 'liveavatar' && !providerStatus?.liveavatar.authenticated) {
       setError(providerStatus?.liveavatar.message || 'LiveAvatar API credentials are not configured.');
       return;
@@ -784,6 +939,8 @@ export default function MeetingAvatar() {
       return;
     }
     setError('');
+    startingSessionRef.current = true;
+    const generation = ++sessionGenerationRef.current;
     endingRef.current = false;
     setConnecting(true);
     setLatencyMs(null);
@@ -794,60 +951,25 @@ export default function MeetingAvatar() {
         if (!providerStatus?.tavus.pal_accessible) {
           throw new Error(providerStatus?.tavus.message || 'Tavus PAL access is unavailable.');
         }
-        await startTavus();
+        await startTavus(generation);
         return;
       }
-      if (mode === 'LITE') await startLiteMode();
-      else await startFullMode(await preflightMicrophone());
+      if (mode === 'LITE') await startLiteMode(generation);
+      else await startFullMode(await preflightMicrophone(), generation);
     } catch (cause) {
       const detail = messageFrom(cause);
+      if (!isCurrentSessionStart(generation)) return;
       setError(detail);
       setStatus('Avatar session could not be started.');
       setConnectionState('Failed');
-      const id = sessionIdRef.current;
-      if (id) {
-        try {
-          if (providerRef.current === 'tavus') await liveAvatars.endTavusConversation(id);
-          else if (modeRef.current === 'LITE') await liveAvatars.stop(id);
-          else if (providerRef.current === 'liveavatar') await liveAvatars.stop(id);
-        } catch (cleanupError) {
-          setError(`${detail} Provider cleanup also failed: ${messageFrom(cleanupError)}`);
-        }
-      }
-      await stopLiteAudio();
-      tavusMicStreamRef.current?.getTracks().forEach(track => track.stop());
-      tavusMicStreamRef.current = null;
-      const failedFullSession = fullSessionRef.current;
-      if (failedFullSession) {
-        try {
-          await failedFullSession.stop();
-        } catch (cleanupError) {
-          setError(`${detail} SDK cleanup also failed: ${messageFrom(cleanupError)}`);
-        }
-      }
-      roomRef.current?.disconnect();
-      roomRef.current = null;
-      fullSessionRef.current = null;
-      sessionIdRef.current = '';
-      setActive(false);
-      setStreamReady(false);
-      setConversationUrl('');
-      setTavusConversationId('');
-      setConnecting(false);
-      endingRef.current = true;
-      socketReadyRef.current = false;
-      if (reconnectTimerRef.current !== null) {
-        window.clearTimeout(reconnectTimerRef.current);
-        reconnectTimerRef.current = null;
-      }
-      if (reconnectResetTimerRef.current !== null) {
-        window.clearTimeout(reconnectResetTimerRef.current);
-        reconnectResetTimerRef.current = null;
-      }
-      if (socketRef.current && socketRef.current.readyState < WebSocket.CLOSING) socketRef.current.close();
-      socketRef.current = null;
+      await stopSession();
+      setError(previous => previous === detail ? detail : `${detail} ${previous}`);
+      setStatus('Avatar session could not be started.');
+      setConnectionState('Failed');
+    } finally {
+      startingSessionRef.current = false;
+      if (generation === sessionGenerationRef.current) setConnecting(false);
     }
-    if (!active) setConnecting(false);
   }
 
   async function toggleMute() {
@@ -872,6 +994,7 @@ export default function MeetingAvatar() {
   const selectedTavusFace = tavusFaces.find(face => face.id === faceId);
   const selectedEcho = echoProfiles.find(echo => echo.id === echoId);
   const sandboxAvatarBlocked = Boolean(provider === 'liveavatar' && sandbox && avatarId && avatarId !== SANDBOX_AVATAR_ID);
+  const cleanupPending = Boolean(sessionIdRef.current);
   const activeMicrophone = microphones.find(device => device.deviceId === microphoneId);
   const tavusAudioTrack = tavusMicStreamRef.current?.getAudioTracks()[0];
   const selectedAvatarKey = `${provider}:${provider === 'tavus' ? faceId : avatarId}`;
@@ -882,6 +1005,9 @@ export default function MeetingAvatar() {
       <div className="meeting-preview-head">
         <span className={`badge ${active ? 'badge-ready' : ''}`}>{active ? 'Live avatar session' : 'Provider video preview'}</span>
         {streamReady ? <span className="badge badge-ready">Real provider video</span> : null}
+        {active && provider === 'liveavatar' && mode === 'FULL' && streamReady
+          ? <button className="button avatar-sound-button" type="button" onClick={() => void enableAvatarSound()}>Enable avatar sound</button>
+          : null}
         {active && (provider === 'tavus' || mode === 'FULL') ? <span className="badge">AI-operated</span> : null}
         {active && mode === 'LITE' && muted ? <span className="badge warning-badge">Microphone muted</span> : null}
         {provider === 'liveavatar' && sandbox ? <span className="badge">Sandbox · no credits charged</span> : null}
@@ -908,6 +1034,9 @@ export default function MeetingAvatar() {
                 ? <img className="meeting-video" src={selectedAvatar.thumbnail_url} alt={`Provider thumbnail of ${selectedAvatar.name}`} />
                 : <video ref={videoRef} autoPlay playsInline className="meeting-video" />}
       <audio ref={audioRef} autoPlay />
+      {!active && (provider === 'tavus' ? Boolean(selectedTavusFace?.preview_url || selectedTavusFace?.thumbnail_url) : Boolean(selectedAvatar?.preview_url || selectedAvatar?.thumbnail_url))
+        ? <p className="muted smallprint">This is a muted preview, not a live avatar session. Start a conversation to hear live avatar audio; provider credits may apply.</p>
+        : null}
       {provider === 'tavus' ? <TavusNetworkDiagnostics active={active && Boolean(conversationUrl)} /> : null}
       {provider === 'tavus' && latencyMs !== null ? <p className="muted smallprint">Tavus join-to-video-ready: {latencyMs} ms. This measures session creation through the first playable remote provider video.</p> : null}
       {!streamReady && provider === 'liveavatar' ? (
@@ -931,12 +1060,16 @@ export default function MeetingAvatar() {
               void liveAvatars.setTavusPreference(nextId).catch(cause => setError(messageFrom(cause)));
             }
             setError('');
-          }} disabled={active || !avatarLibrary.length}>
+          }} disabled={active || cleanupPending || !avatarLibrary.length}>
             {!avatarLibrary.length ? <option value="">No provider avatars are available</option> : null}
             <optgroup label="HeyGen LiveAvatar">
               {avatarLibrary.filter(avatar => avatar.provider === 'liveavatar').map(avatar => (
-                <option key={`liveavatar:${avatar.id}`} value={`liveavatar:${avatar.id}`} disabled={!avatar.selectable}>
-                  {avatar.name}{avatar.configured_slot ? ` · ECHO slot ${avatar.configured_slot}` : ''}{avatar.is_default ? ' · Default' : ''}{avatar.status !== 'ACTIVE' ? ` · ${avatar.status || 'unavailable'}` : ''}
+                <option
+                  key={`liveavatar:${avatar.id}`}
+                  value={`liveavatar:${avatar.id}`}
+                  disabled={!avatar.selectable || (sandbox && avatar.id !== SANDBOX_AVATAR_ID)}
+                >
+                  {avatar.name}{sandbox && avatar.id !== SANDBOX_AVATAR_ID ? ' · unavailable in Sandbox' : ''}{avatar.configured_slot ? ` · ECHO slot ${avatar.configured_slot}` : ''}{avatar.is_default ? ' · Default' : ''}{avatar.status !== 'ACTIVE' ? ` · ${avatar.status || 'unavailable'}` : ''}
                 </option>
               ))}
             </optgroup>
@@ -949,23 +1082,24 @@ export default function MeetingAvatar() {
             </optgroup>
           </select>
         </label>
+        {provider === 'liveavatar' && sandbox ? <p className="muted smallprint">Sandbox supports Wayne only; other LiveAvatar avatars are unavailable until Sandbox is disabled in the backend configuration.</p> : null}
       </div>
       {provider === 'liveavatar' ? <div className="meeting-actions">
         <label>LiveAvatar session mode
-          <select value={mode} onChange={event => setMode(event.target.value as Mode)} disabled={active}>
+          <select value={mode} onChange={event => setMode(event.target.value as Mode)} disabled={active || cleanupPending}>
             <option value="FULL">FULL · autonomous conversational AI (2 credits/minute)</option>
             <option value="LITE">LITE · original microphone passthrough, no AI conversation (1 credit/minute)</option>
           </select>
         </label>
         <label>Microphone
-          <select value={microphoneId} onChange={event => setMicrophoneId(event.target.value)} disabled={active}>
+          <select value={microphoneId} onChange={event => setMicrophoneId(event.target.value)} disabled={active || cleanupPending}>
             <option value="">Automatic available microphone</option>
             {microphones.map((device, index) => <option key={device.deviceId || index} value={device.deviceId}>{device.label || `Microphone ${index + 1}`}</option>)}
           </select>
         </label>
       </div> : <div className="meeting-actions">
         <label>Microphone
-          <select value={microphoneId} onChange={event => setMicrophoneId(event.target.value)} disabled={active}>
+          <select value={microphoneId} onChange={event => setMicrophoneId(event.target.value)} disabled={active || cleanupPending}>
             <option value="">Automatic available microphone</option>
             {microphones.map((device, index) => <option key={device.deviceId || index} value={device.deviceId}>{device.label || `Microphone ${index + 1}`}</option>)}
           </select>
@@ -1021,16 +1155,19 @@ export default function MeetingAvatar() {
           </label> : null}
           <p className="muted smallprint">ECHO profile content is sent to LiveAvatar when the session is created and updates its provider context. Review the provider’s data-retention terms before sharing sensitive information.</p>
         </> : null}
-        {!echoProfiles.length ? <p className="muted">Create an ECHO profile in Studio before using a custom persona.</p> : null}
+        {!echoProfiles.length ? <p className="muted">
+          The consent checkbox is disabled until you create a profile. You can still use the provider avatar without sharing an ECHO persona.{' '}
+          <Link className="text-link" href="/creator">Create an ECHO profile →</Link>
+        </p> : null}
       </div> : null}
       <div className="meeting-actions">
-        {!active
+        {!active && !cleanupPending
           ? <button className="button" type="button" onClick={() => void startSession()} disabled={connecting || (provider === 'liveavatar' ? !providerStatus?.liveavatar.authenticated || !avatarId || sandboxAvatarBlocked || (mode === 'FULL' && shareEchoPersona && !echoId) : !providerStatus?.tavus.authenticated || !providerStatus?.tavus.pal_accessible || (!faceId && !providerStatus.tavus.default_face_id))}>
             {connecting ? 'Connecting…' : `Start ${provider === 'tavus' ? 'Tavus' : mode} video avatar`}
           </button>
-          : <button className="button ghost" type="button" onClick={() => void stopSession()}>End avatar session</button>}
+          : <button className="button ghost" type="button" onClick={() => void stopSession()}>{active ? 'End avatar session' : 'Retry session cleanup'}</button>}
         <button className="button ghost" type="button" onClick={() => void toggleMute()} disabled={!active}>{muted ? 'Unmute microphone' : 'Mute microphone'}</button>
-        <button className="button ghost" type="button" onClick={() => { void refreshProviderData(); void refreshMicrophones(); }} disabled={active}>Refresh status</button>
+        <button className="button ghost" type="button" onClick={() => { void refreshProviderData(); void refreshMicrophones(); }} disabled={active || cleanupPending}>Refresh status</button>
       </div>
       <div className="media-issues" role="status">
         <p><strong>Session:</strong> {status}</p>

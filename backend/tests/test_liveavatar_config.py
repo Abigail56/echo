@@ -6,7 +6,9 @@ from fastapi import HTTPException
 
 from app.api.live_avatar import (
     SANDBOX_AVATAR_ID,
+    _stop_liveavatar_provider_session,
     _session_sandbox,
+    stop_liveavatar_session,
     _upsert_echo_context,
     _validate_public_https_url,
 )
@@ -212,6 +214,90 @@ def test_sandbox_rejects_non_sandbox_avatars_but_allows_wayne():
         _session_sandbox(sandbox_config, "configured-avatar")
     assert unavailable.value.status_code == 409
     assert _session_sandbox(production_config, "configured-avatar") is False
+
+
+def test_frontend_origin_allowlist_includes_configured_and_development_origins(monkeypatch):
+    from app.core.config import allowed_frontend_origins
+
+    monkeypatch.setattr(
+        "app.core.config.settings",
+        lambda: SimpleNamespace(
+            FRONTEND_URL="https://echo.example.com/",
+            FRONTEND_ORIGINS="https://echo.tailnet.example, https://preview.example.com/",
+            APP_ENV="development",
+        ),
+    )
+
+    assert allowed_frontend_origins() == {
+        "https://echo.example.com",
+        "https://echo.tailnet.example",
+        "https://preview.example.com",
+        "http://localhost:3000",
+        "http://127.0.0.1:3000",
+    }
+
+
+def test_secure_cookie_loopback_exception_is_development_only(monkeypatch):
+    from app.core.config import secure_cookie_for_origin
+
+    monkeypatch.setattr(
+        "app.core.config.settings",
+        lambda: SimpleNamespace(COOKIE_SECURE=True, APP_ENV="development"),
+    )
+    assert secure_cookie_for_origin("http://localhost:3000") is False
+    assert secure_cookie_for_origin("https://echo.tailnet.example") is True
+
+    monkeypatch.setattr(
+        "app.core.config.settings",
+        lambda: SimpleNamespace(COOKIE_SECURE=True, APP_ENV="production"),
+    )
+    assert secure_cookie_for_origin("http://localhost:3000") is True
+
+
+def test_liveavatar_stop_treats_provider_not_found_as_already_terminated(monkeypatch):
+    async def provider_not_found(*_args, **_kwargs):
+        raise HTTPException(status_code=404, detail="Session not found")
+
+    monkeypatch.setattr("app.api.live_avatar.liveavatar_request", provider_not_found)
+    asyncio.run(_stop_liveavatar_provider_session("session-id"))
+
+
+def test_liveavatar_stop_surfaces_provider_errors_except_not_found(monkeypatch):
+    async def provider_unavailable(*_args, **_kwargs):
+        raise HTTPException(status_code=503, detail="Provider unavailable")
+
+    monkeypatch.setattr("app.api.live_avatar.liveavatar_request", provider_unavailable)
+    with pytest.raises(HTTPException) as unavailable:
+        asyncio.run(_stop_liveavatar_provider_session("session-id"))
+    assert unavailable.value.status_code == 503
+
+
+def test_duplicate_liveavatar_stop_requests_terminate_provider_once(monkeypatch):
+    record = SimpleNamespace(status="active", ended_at=None)
+    provider_stops = []
+
+    class FakeSession:
+        def add(self, _record):
+            pass
+
+        def commit(self):
+            pass
+
+    monkeypatch.setattr("app.api.live_avatar._owned_session", lambda *_args, **_kwargs: record)
+
+    async def stop_provider(session_id):
+        provider_stops.append(session_id)
+
+    monkeypatch.setattr("app.api.live_avatar._stop_liveavatar_provider_session", stop_provider)
+    user = SimpleNamespace(id="owner-id")
+    db = FakeSession()
+
+    first = asyncio.run(stop_liveavatar_session("session-id", user, db))
+    second = asyncio.run(stop_liveavatar_session("session-id", user, db))
+
+    assert first == second == {"status": "ended"}
+    assert record.ended_at is not None
+    assert provider_stops == ["session-id"]
 
 
 def test_echo_context_only_includes_private_knowledge_after_opt_in(monkeypatch):

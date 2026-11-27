@@ -9,7 +9,7 @@ import pytest
 from fastapi import HTTPException
 
 from app.services import avatar_sdk
-from app.api.avatar import _image_type, avatar_provider_status
+from app.api.avatar import _image_type, avatar_generation_status, avatar_provider_status
 
 
 def valid_glb():
@@ -34,6 +34,21 @@ def test_avatar_upload_accepts_only_matching_jpeg_and_png_signatures():
         _image_type(b"not-a-jpeg", "image/jpeg")
     with pytest.raises(HTTPException):
         _image_type(b"\xff\xd8\xffphoto", "image/png")
+
+
+def test_generation_status_returns_empty_when_user_has_no_avatar(monkeypatch):
+    monkeypatch.setattr("app.api.avatar.limit", lambda *args: None)
+    db = SimpleNamespace(exec=lambda query: SimpleNamespace(first=lambda: None))
+
+    result = asyncio.run(
+        avatar_generation_status(
+            SimpleNamespace(),
+            SimpleNamespace(id="test-user"),
+            db,
+        )
+    )
+
+    assert result is None
 
 
 def test_provider_status_is_honest_about_available_capabilities(monkeypatch):

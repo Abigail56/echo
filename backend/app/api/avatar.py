@@ -83,11 +83,15 @@ async def avatar_provider_status(user: User = Depends(current_user)):
 
 
 @router.get("/avatar/generation")
-async def avatar_generation_status(request: Request, user: User = Depends(current_user), db: Session = Depends(session_dep)):
+async def avatar_generation_status(
+    request: Request,
+    user: User = Depends(current_user),
+    db: Session = Depends(session_dep),
+) -> dict | None:
     limit(request, f"avatar-generation-status:{user.id}", 30, 60)
     profile = db.exec(select(AvatarProfile).where(AvatarProfile.owner_id == user.id)).first()
     if not profile:
-        raise HTTPException(status_code=404, detail="No generated avatar exists yet.")
+        return None
     if profile.source == "imported" and not profile.model_path:
         raise HTTPException(status_code=404, detail="Your imported avatar model is not available in ECHO storage.")
     if profile.status.lower() not in {"completed", "failed", "timed out", "timeout"} or not profile.model_path:

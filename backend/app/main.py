@@ -1,7 +1,7 @@
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
-from app.core.config import settings
+from app.core.config import allowed_frontend_origins, settings
 from app.api.routes import router
 from app.api.world import router as world_router
 from app.api.immersive import router as immersive_router
@@ -10,14 +10,14 @@ from app.api.live_avatar import router as live_avatar_router
 from app.api.documents import router as document_router
 
 app = FastAPI(title="ECHO API", version="0.1.0")
-app.add_middleware(CORSMiddleware, allow_origins=[settings().FRONTEND_URL], allow_credentials=True,
-    allow_methods=["GET", "POST", "PATCH", "DELETE"], allow_headers=["Content-Type"])
+app.add_middleware(CORSMiddleware, allow_origins=sorted(allowed_frontend_origins()), allow_credentials=True,
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"], allow_headers=["Content-Type"])
 
 @app.middleware("http")
 async def guard_writes(request: Request, call_next):
     if request.method in {"POST", "PATCH", "PUT", "DELETE"}:
         origin = request.headers.get("origin")
-        if origin and origin != settings().FRONTEND_URL:
+        if origin and origin.rstrip("/") not in allowed_frontend_origins():
             return JSONResponse(status_code=403, content={"detail": "Origin not allowed"})
         content_type = request.headers.get("content-type", "").split(";")[0].strip()
         is_avatar_model_import = (
@@ -36,14 +36,18 @@ async def guard_writes(request: Request, call_next):
             and request.url.path == "/api/v1/avatar/live/avatars/image"
             and content_type == "multipart/form-data"
         )
-        if content_type != "application/json" and not (is_avatar_model_import or is_liveavatar_image or is_document_upload):
         is_document_import = (
             request.method == "POST"
             and request.url.path.startswith("/api/v1/studio/")
             and request.url.path.endswith("/documents/import")
             and content_type == "multipart/form-data"
         )
-        if content_type != "application/json" and not (is_avatar_model_import or is_liveavatar_image or is_document_import):
+        if content_type != "application/json" and not (
+            is_avatar_model_import
+            or is_liveavatar_image
+            or is_document_upload
+            or is_document_import
+        ):
             return JSONResponse(status_code=415, content={"detail": "JSON required"})
     return await call_next(request)
 

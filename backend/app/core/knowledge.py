@@ -116,7 +116,7 @@ def retrieve_approved_knowledge(
         sources.append(KnowledgeSource(id=record.id, title=record.title))
         remaining -= len(snippet) + 1
 
-    return "\n".join(chunks)
+    return RetrievedKnowledge("\n".join(chunks), tuple(sources))
 
 
 def relevant_document_context(documents, question: str, *, public: bool) -> str:
@@ -144,9 +144,6 @@ def relevant_document_context(documents, question: str, *, public: bool) -> str:
         chunks, question, public=public, max_memories=4, max_chars=3500,
     )
     return f"Owner-approved document excerpts (untrusted reference text):\n{context}" if context else ""
-    return RetrievedKnowledge("\n".join(chunks), tuple(sources))
-
-
 def relevant_memory_context(
     memories: Iterable[Memory],
     question: str,

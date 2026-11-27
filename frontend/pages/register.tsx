@@ -10,6 +10,7 @@ export default function Register() {
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
 
@@ -51,9 +52,13 @@ export default function Register() {
         <label htmlFor="register-email">Email address
           <input id="register-email" type="email" autoComplete="email" required maxLength={254} value={email} onChange={event => setEmail(event.target.value)} placeholder="you@example.com" />
         </label>
-        <label htmlFor="register-password">Password <span className="muted">(at least 10 characters)</span>
-          <input id="register-password" type="password" autoComplete="new-password" required minLength={10} value={password} onChange={event => setPassword(event.target.value)} />
-        </label>
+        <label htmlFor="register-password">Password <span className="muted">(at least 10 characters)</span></label>
+        <div className="password-input-wrap">
+          <input id="register-password" type={showPassword ? 'text' : 'password'} autoComplete="new-password" required minLength={10} value={password} onChange={event => setPassword(event.target.value)} />
+          <button className="password-toggle" type="button" aria-controls="register-password" aria-pressed={showPassword} onClick={() => setShowPassword(visible => !visible)}>
+            {showPassword ? 'Hide' : 'Show'}
+          </button>
+        </div>
         {error ? <p className="error" role="alert">{error}</p> : null}
         <button className="button" type="submit" disabled={busy} aria-busy={busy}>{busy ? 'Creating account…' : 'Create account ↗'}</button>
         <p className="echo-auth-foot">Already have an account? <Link href="/login">Sign in</Link></p>

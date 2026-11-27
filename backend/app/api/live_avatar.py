@@ -118,17 +118,37 @@ def _owned_provider_asset(
     return asset
 
 
-def _owned_session(session_id: str, user: User, db: Session, provider: str) -> AvatarLiveSession:
-    record = db.exec(
-        select(AvatarLiveSession).where(
-            AvatarLiveSession.external_id == session_id,
-            AvatarLiveSession.owner_id == user.id,
-            AvatarLiveSession.provider == provider,
-        )
-    ).first()
+def _owned_session(
+    session_id: str,
+    user: User,
+    db: Session,
+    provider: str,
+    *,
+    for_update: bool = False,
+) -> AvatarLiveSession:
+    statement = select(AvatarLiveSession).where(
+        AvatarLiveSession.external_id == session_id,
+        AvatarLiveSession.owner_id == user.id,
+        AvatarLiveSession.provider == provider,
+    )
+    if for_update:
+        statement = statement.with_for_update()
+    record = db.exec(statement).first()
     if not record:
         raise HTTPException(status_code=404, detail="Live avatar session not found.")
     return record
+
+
+async def _stop_liveavatar_provider_session(session_id: str) -> None:
+    try:
+        await liveavatar_request(
+            "POST",
+            "/v1/sessions/stop",
+            json_body={"session_id": session_id, "reason": "USER_CLOSED"},
+        )
+    except HTTPException as exc:
+        if exc.status_code != 404:
+            raise
 
 
 def _active_avatar(avatar: dict, requested_id: str) -> bool:
@@ -658,11 +678,7 @@ async def create_liveavatar_session(
         )
     except HTTPException as start_error:
         try:
-            await liveavatar_request(
-                "POST",
-                "/v1/sessions/stop",
-                json_body={"session_id": token["session_id"], "reason": "USER_CLOSED"},
-            )
+            await _stop_liveavatar_provider_session(token["session_id"])
         except HTTPException as cleanup_error:
             record.status = "cleanup_failed"
             db.add(record)
@@ -678,11 +694,7 @@ async def create_liveavatar_session(
         raise start_error
     if not isinstance(started, dict) or not isinstance(started.get("livekit_url"), str) or not isinstance(started.get("livekit_client_token"), str):
         try:
-            await liveavatar_request(
-                "POST",
-                "/v1/sessions/stop",
-                json_body={"session_id": token["session_id"], "reason": "USER_CLOSED"},
-            )
+            await _stop_liveavatar_provider_session(token["session_id"])
         except HTTPException as cleanup_error:
             record.status = "cleanup_failed"
             db.add(record)
@@ -761,13 +773,9 @@ async def stop_liveavatar_session(
     user: User = Depends(current_user),
     db: Session = Depends(session_dep),
 ):
-    record = _owned_session(session_id, user, db, "liveavatar")
+    record = _owned_session(session_id, user, db, "liveavatar", for_update=True)
     if record.status != "ended":
-        await liveavatar_request(
-            "POST",
-            "/v1/sessions/stop",
-            json_body={"session_id": session_id, "reason": "USER_CLOSED"},
-        )
+        await _stop_liveavatar_provider_session(session_id)
         record.status = "ended"
         record.ended_at = datetime.now(timezone.utc)
         db.add(record)
@@ -1244,9 +1252,13 @@ async def end_tavus_conversation(
     user: User = Depends(current_user),
     db: Session = Depends(session_dep),
 ):
-    record = _owned_session(conversation_id, user, db, "tavus")
+    record = _owned_session(conversation_id, user, db, "tavus", for_update=True)
     if record.status != "ended":
-        await tavus_request("POST", f"/v2/conversations/{conversation_id}/end")
+        try:
+            await tavus_request("POST", f"/v2/conversations/{conversation_id}/end")
+        except HTTPException as exc:
+            if exc.status_code != 404:
+                raise
         record.status = "ended"
         record.ended_at = datetime.now(timezone.utc)
         db.add(record)

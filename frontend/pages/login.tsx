@@ -9,6 +9,7 @@ export default function Login() {
   const router = useRouter();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
 
@@ -47,11 +48,16 @@ export default function Login() {
         <label htmlFor="login-email">Email address
           <input id="login-email" type="email" autoComplete="email" required maxLength={254} value={email} onChange={event => setEmail(event.target.value)} placeholder="you@example.com" />
         </label>
-        <label htmlFor="login-password">Password
-          <input id="login-password" type="password" autoComplete="current-password" required value={password} onChange={event => setPassword(event.target.value)} />
-        </label>
+        <label htmlFor="login-password">Password</label>
+        <div className="password-input-wrap">
+          <input id="login-password" type={showPassword ? 'text' : 'password'} autoComplete="current-password" required value={password} onChange={event => setPassword(event.target.value)} />
+          <button className="password-toggle" type="button" aria-controls="login-password" aria-pressed={showPassword} onClick={() => setShowPassword(visible => !visible)}>
+            {showPassword ? 'Hide' : 'Show'}
+          </button>
+        </div>
         {error ? <p className="error" role="alert">{error}</p> : null}
         <button className="button" type="submit" disabled={busy} aria-busy={busy}>{busy ? 'Signing in…' : 'Sign in ↗'}</button>
+        <p className="echo-auth-foot"><Link href="/forgot-password">Forgot password?</Link></p>
         <p className="echo-auth-foot">New here? <Link href="/register">Create an account</Link></p>
       </form>
     </main>
