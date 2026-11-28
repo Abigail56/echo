@@ -6,7 +6,7 @@ Last updated: 2026-11-28. This is the phase checklist required by the master eng
 
 | Phase | Status | Current evidence and remaining work |
 |---|---|---|
-| 1. Stabilization | In progress | Dedicated branch `fix/phase-a-avatar-upload-stability`; [PR #22](https://github.com/Abigail56/echo/pull/22) is open. Avatar upload feedback and LITE audio/session fixes are committed and CI-passing. The additional origin/CSRF, CORS `PUT`, FULL disconnect cleanup, and test/CI changes now pass local checks; final diff review, commit, push, and updated PR CI remain. Hardware/provider acceptance remains unverified. |
+| 1. Stabilization | In progress | Dedicated branch `fix/phase-a-avatar-upload-stability`; [PR #22](https://github.com/Abigail56/echo/pull/22) is open. Local backend/frontend/E2E/build/Compose checks and GitHub Actions pass on commit `c190303`. Hardware/provider acceptance and owner review remain; no merge or deployment has occurred. |
 | 2. Product redesign | Partial | Navigation and primary screens exist and have had focused UX simplification; a single unified onboarding/dashboard experience and broad accessibility review remain. |
 | 3. Avatar creation | Partial | Provider catalogue, still-image training, webcam-frame capture, and local GLB import exist. Provider training, consent lifecycle, ownership/deletion, and real-camera flows need verification. |
 | 4. Live digital human | Partial | LiveAvatar FULL/LITE and Tavus session paths exist; provider media, audible output, and disconnect recovery require live device/provider validation. |
@@ -92,6 +92,6 @@ The following inventory is retained from the prior focused audit. It is not a co
 
 ## Next actions
 
-1. Review, commit, and push the verified changes to the existing PR #22 branch, then wait for updated CI checks. Do not merge or deploy without explicit approval.
-2. Do not mark physical media/provider acceptance as complete without observing it with owner-approved hardware/accounts.
-3. After Phase 1 review, start the next master-prompt phase and update this tracker with evidence, costs, and remaining acceptance checks.
+1. Complete physical camera/microphone and LiveAvatar/Tavus acceptance only with owner-approved hardware/accounts; do not mark it complete without observing it.
+2. Obtain owner review of Phase 1 before proceeding. Do not merge or deploy without explicit approval.
+3. After Phase 1 approval, start the next master-prompt phase and update this tracker with evidence, costs, and remaining acceptance checks.
