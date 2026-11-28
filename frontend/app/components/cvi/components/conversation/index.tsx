@@ -23,6 +23,7 @@ interface ConversationProps {
 	onLeave: () => void;
 	conversationUrl: string;
 	audioSource: MediaStreamTrack;
+	speakerMuted: boolean;
 	onConnected: () => void;
 	onError: (error: unknown) => void;
 	onVideoReady: () => void;
@@ -65,7 +66,7 @@ const PreviewVideos = React.memo(() => {
 	);
 });
 
-const MainVideo = React.memo(({ onVideoReady }: { onVideoReady: () => void }) => {
+const MainVideo = React.memo(({ onVideoReady, speakerMuted }: { onVideoReady: () => void; speakerMuted: boolean }) => {
 	const replicaIds = useReplicaIDs();
 	const localId = useLocalSessionId();
 	const videoState = useVideoTrack(replicaIds[0]);
@@ -108,7 +109,7 @@ const MainVideo = React.memo(({ onVideoReady }: { onVideoReady: () => void }) =>
 				${isScreenSharing ? styles.mainVideoScreenSharing : ''}
 				${videoState.isOff ? styles.mainVideoHidden : ''}`}
 			/>
-			<DailyAudioTrack sessionId={replicaId} />
+			<DailyAudioTrack sessionId={replicaId} muted={speakerMuted} />
 		</div>
 	);
 });
@@ -117,6 +118,7 @@ export const Conversation = React.memo(({
 	onLeave,
 	conversationUrl,
 	audioSource,
+	speakerMuted,
 	onConnected,
 	onError,
 	onVideoReady,
@@ -165,7 +167,7 @@ export const Conversation = React.memo(({
 
 					{/* Main video */}
 					<div className={styles.mainVideoContainer}>
-						<MainVideo onVideoReady={onVideoReady} />
+						<MainVideo onVideoReady={onVideoReady} speakerMuted={speakerMuted} />
 					</div>
 
 					{/* Self view */}

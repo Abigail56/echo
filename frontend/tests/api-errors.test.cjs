@@ -26,6 +26,7 @@ function loadTypeScriptModule(relativePath) {
 
 const api = loadTypeScriptModule('../lib/api.ts');
 const media = loadTypeScriptModule('../lib/media.ts');
+const lite = loadTypeScriptModule('../lib/live-avatar-lite.ts');
 
 async function expectUploadError(payload, status, expectedMessage) {
   const previousFetch = global.fetch;
@@ -102,4 +103,9 @@ test('reports when browser autoplay blocks avatar audio', async () => {
 
   assert.equal(audio.muted, false);
   assert.equal(blocked, true);
+});
+
+test('correlates LiveAvatar speak events by event_id or source_event_id', () => {
+  assert.equal(lite.speakEventId({ event_id: 'provider-event' }), 'provider-event');
+  assert.equal(lite.speakEventId({ source_event_id: 'source-event' }), 'source-event');
 });

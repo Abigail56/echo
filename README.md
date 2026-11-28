@@ -49,6 +49,8 @@ To inspect logs: `docker compose logs -f backend`.
 To let users on your tailnet access ECHO over private HTTPS, follow the
 [Tailscale setup](docs/TAILSCALE.md).
 
+`FRONTEND_URL` is the primary browser origin. Add any additional frontend origins as a comma-separated list in `FRONTEND_ORIGINS` (for example, the HTTPS Tailscale hostname); do not include paths. Docker Compose passes both settings to the API. Cookie-authenticated write requests require an allowlisted `Origin`, and the room WebSocket checks its origin separately.
+
 ## LiveAvatar provider setup and verified scope
 
 The primary provider is HeyGen LiveAvatar. The official SDK is installed for the Next.js Pages Router client; the API key remains exclusively in the FastAPI backend. Existing six-slot settings are `LIVEAVATAR_AVATAR_1_ID` through `_6_ID`, with matching `_VOICE_ID` and `_MODEL` variables. They are passed through Docker Compose and are not exposed by provider status responses.
@@ -84,25 +86,23 @@ The backend Docker entrypoint runs `alembic upgrade head` (see backend/Dockerfil
 
 ## Safety and privacy boundaries
 
-Only explicitly public memories are included in public chat. Private chat requires ownership. AI identity disclosure is shown in UI. Introductions require recipient approval and share public taglines only. Tavus offers consent-gated custom voice training from a publicly hosted audio URL, but it has not been live-tested here and is not represented as the user's original voice passthrough. This is a **development build**: before deployment, add strong CSRF protection, durable rate limiting, email verification, password resets, moderation/reporting, secure secret storage, backup/restore, and operational monitoring. Do not deploy it as-is for public paid usage.
+Only explicitly public memories are included in public chat. Private chat requires ownership. AI identity disclosure is shown in UI. Introductions require recipient approval and share public taglines only. Tavus offers consent-gated custom voice training from a publicly hosted audio URL, but it has not been live-tested here and is not represented as the user's original voice passthrough. This is a **development build**: before public paid use, complete a formal security review, verify CSRF protections across all browser write paths, and implement production-grade secret management, account export/deletion, moderation/reporting, backup/restore, and operational monitoring. Do not deploy it as-is for public paid usage.
 
 ## Development
 
-Frontend: `cd frontend && npm install && npm run dev`
+Frontend: `cd frontend && npm ci && npm run dev`
 
 Backend: `cd backend && python3 -m venv .venv && source .venv/bin/activate && pip install -r requirements.txt && uvicorn app.main:app --reload` (requires local Postgres and backend environment variables).
 
-Tests: `cd backend && pytest -q`.
+Backend tests: `cd backend && JWT_SECRET_KEY=ci-test-secret pytest -q`
+
+Frontend tests/build: `cd frontend && npm test && npm run build`
+
+For mocked browser workflows, run `cd frontend && npx playwright install chromium && npm run test:e2e`. Provider calls and physical media remain unmocked acceptance checks.
 
 ## Project roadmap
 
-1. Identity and permission hardening, data export/deletion
-2. Verify Avatar SDK Cloud API generation, consent, deletion, and model delivery end-to-end
-3. Map generated visemes to facial blendshapes and share authorized avatar models in ECHO World
-4. Agent protocols with scoped grants, audit logs and revocation
-5. Social moderation and privacy controls
-6. Payment provider integration and verified webhooks
-7. Scale testing, observability, accessibility, production readiness
+The current 11-phase plan, audit findings, and acceptance checks are maintained in the [implementation tracker](docs/IMPLEMENTATION_TRACKER.md).
 
 
 ## Immersive additions

@@ -5,6 +5,7 @@ class Settings(BaseSettings):
     DATABASE_URL: str = "postgresql+psycopg://echo:echo_dev_password@localhost:5434/echo"
     JWT_SECRET_KEY: str
     FRONTEND_URL: str = "http://localhost:3000"
+    FRONTEND_ORIGINS: str = ""
     COOKIE_SECURE: bool = False
     AI_API_KEY: str = ""
     AI_BASE_URL: str = "https://api.openai.com/v1"

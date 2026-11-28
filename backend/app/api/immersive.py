@@ -9,6 +9,8 @@ from pydantic import BaseModel, Field
 from sqlmodel import Session, select
 from app.core.db import session_dep, engine
 from app.core.auth import current_user
+from app.core.config import settings
+from app.core.origins import configured_frontend_origins
 from app.core.ai import reply
 from app.api.schemas import ChatRequest
 from app.models.entities import User, Echo, Conversation, WorldRoom, Connection
@@ -78,10 +80,10 @@ async def relay_voice_signal(room_key: str, sender_id: str, target_id: object, s
 @router.websocket('/world/rooms/{room_id}/live')
 async def live_room(ws: WebSocket, room_id: UUID):
     # WebSocket origin and cookie checks are required because HTTP middleware does not guard WS.
-    from app.core.config import settings
     from jwt import decode, PyJWTError
     origin = ws.headers.get('origin')
-    if origin != settings().FRONTEND_URL:
+    allowed_origins = configured_frontend_origins(settings().FRONTEND_URL, settings().FRONTEND_ORIGINS)
+    if origin not in allowed_origins:
         await ws.close(code=1008); return
     token = ws.cookies.get('echo_session')
     try:

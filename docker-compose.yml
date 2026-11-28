@@ -25,6 +25,7 @@ services:
       DATABASE_URL: postgresql+psycopg://echo:echo_dev_password@db:5432/echo
       JWT_SECRET_KEY: ${JWT_SECRET_KEY:?Set JWT_SECRET_KEY in root .env}
       FRONTEND_URL: ${FRONTEND_URL:-http://localhost:3000}
+      FRONTEND_ORIGINS: ${FRONTEND_ORIGINS:-}
       COOKIE_SECURE: ${COOKIE_SECURE:-false}
       REDIS_URL: redis://redis:6379/0
       APP_ENV: development
