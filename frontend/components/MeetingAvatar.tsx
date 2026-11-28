@@ -338,10 +338,10 @@ export default function MeetingAvatar() {
     if (context && context.state !== 'closed') await context.close();
   }, []);
 
-  const stopSession = useCallback(async () => {
+  const stopSession = useCallback(async (finishCurrentUtterance = true) => {
     endingRef.current = true;
     socketReadyRef.current = false;
-    if (utteranceRef.current && socketRef.current?.readyState === WebSocket.OPEN) {
+    if (finishCurrentUtterance && utteranceRef.current && socketRef.current?.readyState === WebSocket.OPEN) {
       flushLiteAudio(socketRef.current, true);
       socketRef.current.send(JSON.stringify({ type: 'agent.speak_end', event_id: utteranceRef.current }));
       utteranceRef.current = '';
@@ -643,7 +643,7 @@ export default function MeetingAvatar() {
     });
     room.on(RoomEvent.Disconnected, () => {
       if (!endingRef.current) {
-        void stopSession().then(() => {
+        void stopSession(false).then(() => {
           setConnectionState('Disconnected');
           setStatus('LiveKit disconnected. Session resources were stopped; reconnect when ready.');
         }).catch(cause => {
@@ -707,7 +707,14 @@ export default function MeetingAvatar() {
           }
           if (message.type === 'session.state_updated' && message.state === 'disconnected') {
             socketReadyRef.current = false;
-            setConnectionState('Audio control disconnected');
+            void stopSession(false).then(() => {
+              setConnectionState('Disconnected');
+              setStatus('LiveAvatar audio control disconnected. Session resources were stopped; reconnect when ready.');
+            }).catch(cause => {
+              setError(`Could not clean up the disconnected LiveAvatar session: ${messageFrom(cause)}`);
+              setStatus('LiveAvatar audio control disconnected. Session cleanup needs attention.');
+            });
+            return;
           }
           if (message.type === 'agent.speak_started' && message.source_event_id) {
             const sentAt = latencyByUtteranceRef.current.get(message.source_event_id);
