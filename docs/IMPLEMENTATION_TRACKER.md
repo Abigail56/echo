@@ -1,8 +1,57 @@
 # ECHO digital-human platform implementation tracker
 
-This tracker reflects the repository and provider state audited on 2026-11-25. “Verified” means checked in this workspace or by a read-only provider response; it does not imply production readiness or end-to-end meeting compatibility. Paid sessions, external-resource changes, and destructive operations require separate approval.
+Last updated: 2026-11-28. This is the phase checklist required by the master engineering prompt. “Verified” means checked by a passing test or recorded manual observation; it does not imply production readiness or live-provider compatibility. Paid sessions, external-resource changes, and destructive operations require separate approval.
 
-## Phase status
+## Master prompt phase status
+
+| Phase | Status | Current evidence and remaining work |
+|---|---|---|
+| 1. Stabilization | In progress | Dedicated branch `fix/phase-a-avatar-upload-stability`; [PR #22](https://github.com/Abigail56/echo/pull/22) is open. Local backend/frontend/E2E/build/Compose checks and GitHub Actions pass on commit `c190303`. Hardware/provider acceptance and owner review remain; no merge or deployment has occurred. |
+| 2. Product redesign | Partial | Navigation and primary screens exist and have had focused UX simplification; a single unified onboarding/dashboard experience and broad accessibility review remain. |
+| 3. Avatar creation | Partial | Provider catalogue, still-image training, webcam-frame capture, and local GLB import exist. Provider training, consent lifecycle, ownership/deletion, and real-camera flows need verification. |
+| 4. Live digital human | Partial | LiveAvatar FULL/LITE and Tavus session paths exist; provider media, audible output, and disconnect recovery require live device/provider validation. |
+| 5. Knowledge and intelligence | Partial | Chat, memories, document retrieval, and source display exist. Retrieval quality, cross-owner privacy isolation, and provider behavior need broader tests. |
+| 6. Website embedding | Not implemented | Public ECHO profiles/chat exist, but no complete embeddable widget and public-only origin/usage controls were found. |
+| 7. Meeting presence | Partial | Browser-based provider sessions exist. A host virtual camera and direct external meeting integrations are not implemented. |
+| 8. Authorized AI representation | Not implemented | Per-meeting grants, action limits, expiry, visible disclosure, and audit history need design and implementation before any autonomous attendance. |
+| 9. ECHO-to-ECHO interactions | Partial | Consent-based introductions exist; bounded dialogue, scoped data exchange, revocation, and auditability remain incomplete. |
+| 10. ECHO World | Partial | Communities, rooms, and realtime communication exist. Process-local room state limits the deployment to one worker; moderation and scale-out remain. |
+| 11. Commercial readiness | Not implemented | Usage display exists; billing, payment collection, plan enforcement, refunds, and administrative controls are not production-ready. |
+
+## Phase 1 stabilization checklist
+
+- [x] Normalize nested API errors and preserve HTTP status in Avatar Studio.
+- [x] Clarify webcam capture, keep preview local until explicit submission, and clean up camera tracks.
+- [x] Fix muted LiveAvatar LITE audio and add focused frontend regressions.
+- [x] Add mocked Live Studio browser coverage for mode separation.
+- [x] Require an allowlisted `Origin` for cookie-authenticated writes; cover missing and untrusted origins.
+- [x] Allow the existing avatar-preference `PUT` route through CORS and pass additional origins through Compose.
+- [x] Route unexpected FULL-mode disconnects through shared session cleanup; a real provider disconnect remains unverified.
+- [x] Local checks: backend 72 passed, frontend 7 passed, Playwright 2 passed, production build passed, Compose config passed, and `git diff --check` passed.
+- [ ] Verify authenticated camera/microphone playback and provider sessions with owner-approved hardware/accounts.
+
+## Initial feature audit
+
+| Area | Status | Evidence and remaining verification |
+|---|---|---|
+| Accounts and persistent ECHO profiles | Partial | Email/password sessions and owner-scoped profiles exist. Re-run create/save/logout/login acceptance before claiming persistence verified. |
+| Avatar creation and library | Partial | Provider selection, still-image training, webcam-frame capture, and local GLB import exist. Live training and camera hardware are unverified. |
+| Live conversations and media | Partial | FULL/LITE/Tavus and ECHO speech paths exist. Real media connectivity and audible output remain provider/device-dependent. |
+| AI and knowledge | Partial | Chat, approved memories, document retrieval, and source display exist. Quality and public/private isolation need wider regression tests. |
+| Website embedding | Not implemented | No complete configurable widget or public-only embed workflow was found. |
+| Meeting presence | Partial | Provider browser sessions exist; no native virtual-camera device or automatic platform attendance. |
+| ECHO-to-ECHO | Partial | Consent-based introductions exist; autonomous dialogue is not complete. |
+| ECHO World | Partial | Communities and rooms exist; process-local presence is not multi-worker safe. |
+| Commercial readiness | Partial | Usage display exists; payments and production plan enforcement are absent. |
+| Privacy and security | Partial | Cookie auth, ownership checks, consent, rate limiting, and WebSocket origin checks exist. Account export/deletion and formal security review remain. |
+| Deployment and operations | Partial | Docker Compose, PostgreSQL, Redis, Tailscale, and health endpoints exist. Backup/restore, monitoring, and restart recovery are unverified. |
+| Automated testing | Partial | Backend pytest, frontend unit tests, and mocked Playwright tests exist. No live provider session or physical media verification is claimed. |
+
+## Earlier hardware/provider subsystem audit (2026-11-25)
+
+The following inventory is retained from the prior focused audit. It is not a completion claim for the master prompt's Phase 1.
+
+## Earlier subsystem phase status
 
 | Phase | Status | Verified baseline and remaining work |
 |---|---|---|
@@ -16,9 +65,9 @@ This tracker reflects the repository and provider state audited on 2026-11-25. �
 | 8. Let ECHO Speak | In progress | Existing LiveAvatar FULL and Tavus PAL conversations provide managed cloud conversation paths; optional OpenAI-compatible text chat exists. Local Ollama, dedicated STT/VAD/TTS, local turn management, and human-takeover workflow remain. |
 | 9. Autonomous meeting attendance | Not implemented | No ECHO meeting scheduler/orchestrator or verified platform-native bot workflow exists. The Tavus PAL has no conferencing layer in the inspected configuration; configuring it would change an existing external resource and was not performed. |
 | 10. ECHO World | In progress | Authenticated shared rooms and WebSocket messages exist. Multi-party media SFU, spatial audio, durable history, moderation and verified scale limits remain. |
-| 11. Production hardening and verification | In progress | Targeted provider tests passed (11/11); frontend production build and TypeScript check passed. The full backend suite currently reports 29 passed and one failure in an Avatar SDK test whose settings fixture omits `AVATAR_SDK_ENABLED`. Production security review, provider/WebRTC/browser/E2E/performance validation, billing and operational readiness remain. Frontend has no `test` script. |
+| 11. Production hardening and verification | In progress | At the time of this 2026-11-25 audit, targeted provider tests passed (11/11), the backend suite had one Avatar SDK fixture failure, and the frontend had no test script. These are historical results; see the current Phase 1 checklist above for updated validation. Provider/WebRTC/hardware, performance, billing and operational readiness remain. |
 
-## Requirement classifications
+## Earlier requirement classifications
 
 | Classification | Current scope |
 |---|---|
@@ -41,10 +90,8 @@ This tracker reflects the repository and provider state audited on 2026-11-25. �
 - The PAL configuration returned no conferencing layer or conferencing identity. No meeting configuration was written and no meeting was joined.
 - Official deployment paths documented by Tavus include hosted room links, SDK `conversation_url`, Embed, and Widget. ECHO has not verified a deployment or live stream for this PAL.
 
-## Next recommended work
+## Next actions
 
-1. Define and test provider adapter contracts for discovery, health, capabilities, usage, estimates, session lifecycle, and unsupported operations; keep existing Tavus/LiveAvatar REST behavior behind those adapters.
-2. Decide the local renderer’s supported MVP and implement audio-driven mouth animation and camera/media ownership in-browser before selecting any new ML dependency.
-3. Design a Linux virtual-camera bridge as a separately authenticated native component; verify V4L2/OBS feasibility before adding host-level install scripts or claiming compatibility.
-4. Evaluate local STT/LLM/TTS and photorealistic models against the audited hardware and verify licenses, dependencies and measured latency before integrating or downloading model weights.
-5. Add provider cost/approval gates, local-session tests, integration tests, and hardware/platform-specific acceptance tests before enabling paid or external meeting workflows.
+1. Complete physical camera/microphone and LiveAvatar/Tavus acceptance only with owner-approved hardware/accounts; do not mark it complete without observing it.
+2. Obtain owner review of Phase 1 before proceeding. Do not merge or deploy without explicit approval.
+3. After Phase 1 approval, start the next master-prompt phase and update this tracker with evidence, costs, and remaining acceptance checks.

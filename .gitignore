@@ -4,6 +4,8 @@
 /.mcp.json
 tailscale/.env
 frontend/.mcpjam/
+frontend/test-results/
+frontend/playwright-report/
 https:/
 node_modules/
 .next/
