@@ -32,14 +32,14 @@ export default function Meeting() {
 
   return <Layout loggedIn>
     <Head>
-      <title>Live Presence | ECHO</title>
-      <meta name="description" content="Configure a supported video avatar session, check your microphone and manage your ECHO presence with consent." />
+      <title>Live Studio | ECHO</title>
+      <meta name="description" content="Talk with your ECHO or speak through your selected avatar, with clear controls and your consent." />
     </Head>
     <main className="container meeting-page presence-v4">
       <section id="session-controls" className="presence-session" aria-labelledby="presence-session-title">
         <div className="presence-section-heading live-studio-heading">
-          <div><span className="section-kicker">ECHO STUDIO / LIVE AVATAR</span><h1 id="presence-session-title">Live Studio</h1></div>
-          <p>Choose how your avatar speaks. Start only when you're ready; advanced provider diagnostics are optional.</p>
+          <div><span className="section-kicker">YOUR DIGITAL PRESENCE</span><h1 id="presence-session-title">Live Studio</h1></div>
+          <p>Choose your avatar, then speak through it or let ECHO respond for you. Advanced settings are available if you need them.</p>
         </div>
         <MeetingAvatar />
       </section>
