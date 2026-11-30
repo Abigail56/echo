@@ -25,6 +25,7 @@ class Echo(SQLModel, table=True):
     owner_id: UUID = Field(foreign_key="user.id", index=True)
     handle: str = Field(index=True, unique=True, max_length=40)
     name: str = Field(max_length=80)
+    local_avatar_id: str = Field(default="alex", max_length=16)
     tagline: str = Field(default="", max_length=180)
     personality: str = Field(default="Friendly, helpful and professional", max_length=500)
     private_knowledge: str = Field(default="")

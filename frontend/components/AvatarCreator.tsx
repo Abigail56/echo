@@ -1,6 +1,6 @@
 import { FormEvent, useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
-import { fetchAvatarModel, importAvatarModel, liveAvatars, LIVE_AVATAR_SELECTION_EVENT, request, uploadAvatarPhoto } from '../lib/api';
+import { fetchAvatarModel, importAvatarModel, liveAvatars, request, uploadAvatarPhoto } from '../lib/api';
 import type { LiveAvatar } from '../lib/api';
 
 type AvatarGeneration = {
@@ -22,12 +22,61 @@ function messageFrom(error: unknown): string {
   return error instanceof Error ? error.message : 'Avatar request failed.';
 }
 
+function cameraErrorMessage(error: unknown): string {
+  if (!(error instanceof DOMException)) return messageFrom(error);
+  switch (error.name) {
+    case 'NotAllowedError':
+    case 'PermissionDeniedError':
+      return 'Camera permission was denied. Allow camera access in browser settings, then try again.';
+    case 'NotFoundError':
+    case 'DevicesNotFoundError':
+      return 'No camera was found. Connect a camera and try again.';
+    case 'NotReadableError':
+      return 'The camera could not be opened. Close other apps using it and try again.';
+    case 'SecurityError':
+      return 'Camera capture requires HTTPS or localhost.';
+    default:
+      return `Could not open the webcam: ${error.message || error.name}`;
+  }
+}
+
+function waitForCameraFrame(video: HTMLVideoElement): Promise<void> {
+  if (video.videoWidth > 0 && video.videoHeight > 0) return Promise.resolve();
+  return new Promise((resolve, reject) => {
+    let timeout: number;
+    const cleanup = () => {
+      window.clearTimeout(timeout);
+      video.removeEventListener('loadedmetadata', checkReady);
+      video.removeEventListener('playing', checkReady);
+      video.removeEventListener('error', onError);
+    };
+    const checkReady = () => {
+      if (video.videoWidth > 0 && video.videoHeight > 0) {
+        cleanup();
+        resolve();
+      }
+    };
+    const onError = () => {
+      cleanup();
+      reject(new Error('The webcam preview could not start. Check camera access and try again.'));
+    };
+    timeout = window.setTimeout(() => {
+      cleanup();
+      reject(new Error('The webcam preview did not start. Check camera access and try again.'));
+    }, 5000);
+    video.addEventListener('loadedmetadata', checkReady);
+    video.addEventListener('playing', checkReady);
+    video.addEventListener('error', onError);
+    checkReady();
+  });
+}
+
 function isVideoPreview(url: string): boolean {
   return /\.(mp4|webm|mov)(?:$|[?#])/i.test(url);
 }
 
 export default function AvatarCreator({ onModelUrl }: { onModelUrl: (url: string | undefined) => void }) {
-  const [option, setOption] = useState<CreatorOption>('video-create');
+  const [option, setOption] = useState<CreatorOption>('video-select');
   const [providerMessage, setProviderMessage] = useState('Checking LiveAvatar configuration…');
   const [videoProviderReady, setVideoProviderReady] = useState(false);
   const [avatars, setAvatars] = useState<LiveAvatar[]>([]);
@@ -37,7 +86,9 @@ export default function AvatarCreator({ onModelUrl }: { onModelUrl: (url: string
   const [personalAvatar, setPersonalAvatar] = useState<LiveAvatar | null>(null);
   const [photo, setPhoto] = useState<File | null>(null);
   const [photoSource, setPhotoSource] = useState<'device' | 'webcam' | null>(null);
+  const [photoPreviewUrl, setPhotoPreviewUrl] = useState('');
   const [cameraActive, setCameraActive] = useState(false);
+  const [cameraStarting, setCameraStarting] = useState(false);
   const [resolution, setResolution] = useState<720 | 1080>(720);
   const [consent, setConsent] = useState(false);
   const [modelFile, setModelFile] = useState<File | null>(null);
@@ -114,6 +165,16 @@ export default function AvatarCreator({ onModelUrl }: { onModelUrl: (url: string
   }, [onModelUrl, refreshCatalog, refreshGeneration]);
 
   useEffect(() => {
+    if (!photo) {
+      setPhotoPreviewUrl('');
+      return;
+    }
+    const previewUrl = URL.createObjectURL(photo);
+    setPhotoPreviewUrl(previewUrl);
+    return () => URL.revokeObjectURL(previewUrl);
+  }, [photo]);
+
+  useEffect(() => {
     if (!tavusFaceTask || ['completed', 'active', 'ready', 'failed', 'error'].includes(tavusFaceTask.status.toLowerCase())) return;
     const timer = window.setInterval(() => {
       liveAvatars.tavusFaceStatus(tavusFaceTask.id)
@@ -176,17 +237,26 @@ export default function AvatarCreator({ onModelUrl }: { onModelUrl: (url: string
       setError('Webcam capture requires HTTPS or localhost and a supported browser.');
       return;
     }
+    setCameraStarting(true);
+    let stream: MediaStream | null = null;
     try {
       cameraStreamRef.current?.getTracks().forEach(track => track.stop());
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { width: { ideal: 1920 }, height: { ideal: 1080 } } });
+      stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: 'user', width: { ideal: 1280 }, height: { ideal: 720 } } });
+      const video = videoRef.current;
+      if (!video) throw new Error('The webcam preview is unavailable. Reopen this panel and try again.');
       cameraStreamRef.current = stream;
-      if (videoRef.current) {
-        videoRef.current.srcObject = stream;
-        await videoRef.current.play();
-      }
+      video.srcObject = stream;
+      await video.play();
+      await waitForCameraFrame(video);
       setCameraActive(true);
     } catch (cause) {
-      setError(`Could not open the webcam: ${messageFrom(cause)}`);
+      stream?.getTracks().forEach(track => track.stop());
+      if (videoRef.current?.srcObject === stream) videoRef.current.srcObject = null;
+      cameraStreamRef.current = null;
+      setCameraActive(false);
+      setError(cameraErrorMessage(cause));
+    } finally {
+      setCameraStarting(false);
     }
   }
 
@@ -305,8 +375,7 @@ export default function AvatarCreator({ onModelUrl }: { onModelUrl: (url: string
     try {
       await liveAvatars.setPreference(avatarId);
       setSelectedAvatarId(avatarId);
-      window.dispatchEvent(new CustomEvent(LIVE_AVATAR_SELECTION_EVENT, { detail: { avatarId } }));
-      setNotice('Avatar saved and applied to the live session controls above. Select a speaking mode there, then start the session.');
+      setNotice('Avatar saved. Open the live session page when you are ready to start it.');
     } catch (cause) {
       setError(messageFrom(cause));
     } finally {
@@ -379,16 +448,21 @@ export default function AvatarCreator({ onModelUrl }: { onModelUrl: (url: string
 
     {option === 'video-create' ? <div className="avatar-option-panel">
       <h3>Create a photorealistic LiveAvatar</h3>
-      <p className="muted">{providerMessage}</p>
-      <p className="muted smallprint">LiveAvatar currently documents an alpha image-avatar creation API. It accepts a single JPEG/PNG (16:9 or 9:16, short side at least 1080 px); video-recording upload and provider identity verification are not available through this endpoint. You must have the likeness rights and provide consent.</p>
+      <p className="muted">{videoProviderReady
+        ? 'Camera access is separate from LiveAvatar. Start the webcam, allow browser permission, then capture a frame—or choose a JPEG/PNG photo.'
+        : providerMessage}</p>
+      <details className="avatar-v3-provider-training">
+        <summary>Photo requirements and data use</summary>
+        <p className="muted smallprint">LiveAvatar’s image-avatar API accepts one JPEG/PNG (16:9 or 9:16, short side at least 1080 px). Video-recording upload and provider identity verification are not available through this endpoint. You must have the likeness rights and consent before sending a photo.</p>
+      </details>
       <div className="avatar-webcam">
         <video ref={videoRef} className="meeting-video" muted playsInline />
-        {!cameraActive ? <div className="avatar-webcam-empty">Webcam preview is stopped.</div> : null}
+        {!cameraActive ? <div className="avatar-webcam-empty">{cameraStarting ? 'Waiting for camera permission and preview…' : 'Webcam preview is stopped. Start webcam capture to turn it on.'}</div> : null}
       </div>
       <div className="meeting-actions">
         {!cameraActive
-          ? <button className="button ghost" type="button" onClick={() => void startCamera()}>Start webcam capture</button>
-          : <button className="button ghost" type="button" onClick={() => void captureFrame()}>Capture frame</button>}
+          ? <button className="button ghost" type="button" onClick={() => void startCamera()} disabled={cameraStarting || busy}>{cameraStarting ? 'Waiting for camera…' : 'Allow camera &amp; start preview'}</button>
+          : <button className="button ghost" type="button" onClick={() => void captureFrame()} disabled={busy}>Capture frame</button>}
         {cameraActive ? <button className="button ghost" type="button" onClick={stopCamera}>Stop webcam</button> : null}
       </div>
       <form onSubmit={event => void createVideoAvatar(event)}>
@@ -403,23 +477,35 @@ export default function AvatarCreator({ onModelUrl }: { onModelUrl: (url: string
           {photoSource === 'webcam' ? 'Webcam capture ready' : 'Selected photo'}: {photo.name} ({Math.round(photo.size / 1024)} KB).
           {photoSource === 'webcam' ? ' The file picker can still say “No file chosen”; choose a file above to replace this captured photo.' : ''}
         </p> : null}
+        {photo && photoPreviewUrl ? <figure className="avatar-photo-preview">
+          <img src={photoPreviewUrl} alt="Local preview of the selected avatar training photo" />
+          <figcaption className="muted">Local preview. This image is sent to LiveAvatar only when you submit.</figcaption>
+        </figure> : null}
         {photo && !videoProviderReady ? <p className="muted" role="status">Your photo is selected locally. Avatar creation will be available when LiveAvatar is ready.</p> : null}
-        <label>Training resolution
-          <select value={resolution} onChange={event => setResolution(Number(event.target.value) as 720 | 1080)}>
-            <option value={720}>720p</option><option value={1080}>1080p (Business/Enterprise plan required)</option>
-          </select>
-        </label>
+        <details className="avatar-v3-provider-training">
+          <summary>Training quality · {resolution}p</summary>
+          <label>Training resolution
+            <select value={resolution} onChange={event => setResolution(Number(event.target.value) as 720 | 1080)}>
+              <option value={720}>720p</option><option value={1080}>1080p (Business/Enterprise plan required)</option>
+            </select>
+          </label>
+        </details>
         <label className="avatar-consent">
           <input type="checkbox" checked={consent} onChange={event => setConsent(event.target.checked)} disabled={busy || !videoProviderReady} />
           I own or have permission to use this person’s likeness, and consent to sending this image to LiveAvatar for avatar training.
         </label>
+        {!videoProviderReady ? <p className="muted" role="status">Avatar creation is unavailable until LiveAvatar authenticates and supports image-avatar training for this account.</p>
+          : !photo ? <p className="muted" role="status">Choose a JPEG/PNG photo or capture a webcam frame to enable creation.</p>
+          : !consent ? <p className="muted" role="status">Review the selected photo and check the likeness-consent box to enable creation.</p>
+          : null}
         <button className="button" type="submit" disabled={!photo || !consent || busy || !videoProviderReady}>
           {busy ? 'Submitting image…' : 'Create video avatar'}
         </button>
       </form>
       {personalAvatar ? <p className="voice-status" role="status">Provider avatar training: {personalAvatar.status}{personalAvatar.status === 'ACTIVE' ? ' · ready for meetings' : ''}</p> : null}
-      <div className="provider-status">
-        <h3>Optional Tavus personalized human</h3>
+      <details className="avatar-v3-provider-training">
+        <summary>Optional Tavus avatar and voice training</summary>
+        <div className="provider-status">
         <p className="muted">Tavus accepts publicly reachable HTTPS media URLs for training. This form does not upload local files or capture identity documents; the provider enforces any account-specific eligibility and verification requirements.</p>
         {!tavusReady ? <p className="muted" role="status">Tavus PAL is not ready. Configure and enable Tavus, then confirm PAL access in provider status before training.</p> : null}
         <form onSubmit={event => void createTavusFace(event)}>
@@ -456,6 +542,8 @@ export default function AvatarCreator({ onModelUrl }: { onModelUrl: (url: string
             <input type="checkbox" checked={tavusFaceConsent} onChange={event => setTavusFaceConsent(event.target.checked)} disabled={!tavusReady || busy} />
             I own or have permission to use this person’s likeness and authorize Tavus to process this training media.
           </label>
+          {tavusReady && !tavusFaceName.trim() ? <p className="muted" role="status">Enter an avatar name and a publicly accessible HTTPS training URL.</p> : null}
+          {tavusReady && tavusFaceName.trim() && !tavusFaceConsent ? <p className="muted" role="status">Confirm your likeness rights and consent before creating a Tavus avatar.</p> : null}
           <button className="button" type="submit" disabled={!tavusReady || !tavusFaceConsent || !tavusFaceName.trim() || busy}>
             {busy ? 'Submitting…' : 'Create Tavus avatar'}
           </button>
@@ -484,7 +572,8 @@ export default function AvatarCreator({ onModelUrl }: { onModelUrl: (url: string
           </form>
           {tavusVoiceTask ? <p className="voice-status" role="status">Tavus voice “{tavusVoiceTask.name}”: {tavusVoiceTask.status}{tavusVoiceTask.error ? ` · ${tavusVoiceTask.error}` : ''}</p> : null}
         </details>
-      </div>
+        </div>
+      </details>
     </div> : null}
 
     {option === 'video-select' ? <div className="avatar-option-panel">
@@ -512,11 +601,14 @@ export default function AvatarCreator({ onModelUrl }: { onModelUrl: (url: string
           </button>
         </article>)}
       </div>
-      {selectedAvatarId ? <Link className="button avatar-use-live-link" href="/avatar-lab#video-presence">Open live session controls ↑</Link> : null}
+      {selectedAvatarId ? <Link className="button avatar-use-live-link" href="/meeting">Open live session controls ↑</Link> : null}
+      <p className="muted smallprint">
+        Selecting an avatar saves your provider preference; it does not start a conversation. In Live Studio, use FULL mode for answers—LITE only animates microphone audio. To answer from ECHO knowledge, select your ECHO profile and authorize sharing its public knowledge; private knowledge stays excluded unless you separately opt in. Sandbox supports Wayne only; personalized avatars require production mode and provider credits.
+      </p>
       {configuredSlots.some(slot => !slot.available) ? <div className="voice-status" role="status">
         {configuredSlots.filter(slot => !slot.available).map(slot => <p key={slot.slot}>Configured avatar {slot.slot} is unavailable: {slot.message}</p>)}
       </div> : null}
-      {videoProviderReady && avatars.length === 0 ? <p className="muted">No active avatars were returned by LiveAvatar. Check the provider account, avatar availability and plan.</p> : null}
+      {videoProviderReady && avatars.length === 0 ? <p className="muted">No active production avatars were returned by LiveAvatar. For a short no-credit test, use the Wayne sandbox in <Link className="text-link" href="/meeting">Live session controls</Link>. Production and personalized video avatars require provider credits.</p> : null}
     </div> : null}
 
     {option === '3d' ? <div className="avatar-option-panel">

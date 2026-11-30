@@ -174,6 +174,7 @@ export default function Immersive() {
   const [cameraStarting, setCameraStarting] = useState(false);
   const [cameraError, setCameraError] = useState('');
   const [remoteVideoStreams, setRemoteVideoStreams] = useState<Record<string, MediaStream>>({});
+  const [worldSceneOpen, setWorldSceneOpen] = useState(false);
   const [micActive, setMicActive] = useState(false);
   const [muted, setMuted] = useState(false);
   const [micLevel, setMicLevel] = useState(0);
@@ -1404,13 +1405,11 @@ export default function Immersive() {
     <Head><title>Live Room | ECHO World</title><meta name="description" content="Join an ECHO World room for live conversation, optional peer voice and an accessible 3D scene." /></Head>
     <main className="container immersive-room immersive-v6">
       <header className="immersive-v6-hero">
-        <div><span className="section-kicker">ECHO WORLD / LIVE ROOM</span><h1>Make room for<br /><em>conversation.</em></h1>
-          <p>Chat, connect by voice and explore a shared 3D space together.</p>
-          <Link className="button button-outline small" href="/world/rooms">← All rooms</Link>
-        </div>
+        <div><span className="section-kicker">ECHO WORLD / MEETING</span><h1>Live meeting</h1></div>
         <div className={`immersive-v6-connection ${connectionStatus === 'connected' ? 'is-online' : ''}`} role="status" aria-live="polite">
           <span className="immersive-v6-connection-dot" /> {connectionStatus === 'connected' ? 'Room connected' : connectionStatus === 'connecting' ? 'Connecting to room…' : 'Connection lost'}
         </div>
+        <Link className="button button-outline small" href="/world/rooms">Leave meeting</Link>
       </header>
       {connectionStatus === 'disconnected' && joinReady ? <div className="immersive-v6-disconnected" role="alert">
         <div><strong>Room connection ended.</strong><p>The invite may be invalid or expired, or the live connection was interrupted. Your microphone and peer connections have been stopped.</p></div>
@@ -1418,8 +1417,7 @@ export default function Immersive() {
       </div> : null}
       <div className="immersive-v6-main-grid">
         <section className="immersive-v6-stage" aria-label="Room stage">
-          <div className="immersive-v6-stage-top"><span>THE SHARED SPACE</span><span>{people.length + (connected ? 1 : 0) + (agentVisible ? 1 : 0)} {people.length + (connected ? 1 : 0) + (agentVisible ? 1 : 0) === 1 ? 'participant' : 'participants'} online</span></div>
-          <WorldScene people={roomPeople}/>
+          <div className="immersive-v6-stage-top"><span>CAMERAS</span><span>{people.length + (connected ? 1 : 0) + (agentVisible ? 1 : 0)} {people.length + (connected ? 1 : 0) + (agentVisible ? 1 : 0) === 1 ? 'participant' : 'participants'} online</span></div>
           <div className="immersive-v6-camera-grid" aria-label="Meeting camera videos">
             {connected ? <RoomCameraTile name="You" stream={cameraStream.current} enabled={cameraActive} local /> : null}
             {people.filter(person => person.id !== self.current).map(person => <RoomCameraTile
@@ -1429,7 +1427,20 @@ export default function Immersive() {
               enabled={person.camera_enabled === true}
             />)}
           </div>
-          <div className="immersive-v6-stage-bottom"><span>Drag to orbit · Scroll to zoom</span><span>3D is optional for joining the conversation</span></div>
+          <details className="immersive-v6-world" onToggle={event => setWorldSceneOpen(event.currentTarget.open)}>
+            <summary>Shared 3D space <span>Optional</span></summary>
+            {worldSceneOpen ? <>
+              <WorldScene people={roomPeople}/>
+              <div className="immersive-v6-stage-bottom"><span>Drag to orbit · Scroll to zoom</span><span>Optional shared scene</span></div>
+              <div className="immersive-v6-movement">
+                <span className="section-kicker">MOVE IN WORLD</span>
+                <div className="immersive-v6-pad">
+                  <button type="button" onClick={() => move(0, -1)} disabled={!connected} aria-label="Move forward">↑</button>
+                  <div><button type="button" onClick={() => move(-1, 0)} disabled={!connected} aria-label="Move left">←</button><button type="button" onClick={() => move(0, 1)} disabled={!connected} aria-label="Move backward">↓</button><button type="button" onClick={() => move(1, 0)} disabled={!connected} aria-label="Move right">→</button></div>
+                </div>
+              </div>
+            </> : null}
+          </details>
         </section>
         <aside className="immersive-v6-participants" aria-label="Room participants">
           <div className="immersive-v6-aside-head"><span className="section-kicker">PEOPLE HERE</span><strong>{people.length + (connected ? 1 : 0) + (agentVisible ? 1 : 0)}</strong></div>
@@ -1447,78 +1458,73 @@ export default function Immersive() {
             </div> : null}
             {!connected && !people.length ? <p className="muted">Waiting for room participants…</p> : null}
           </div>
-          <div className="immersive-v6-movement">
-            <span className="section-kicker">MOVE IN WORLD</span>
-            <div className="immersive-v6-pad">
-              <button type="button" onClick={() => move(0, -1)} disabled={!connected} aria-label="Move forward">↑</button>
-              <div><button type="button" onClick={() => move(-1, 0)} disabled={!connected} aria-label="Move left">←</button><button type="button" onClick={() => move(0, 1)} disabled={!connected} aria-label="Move backward">↓</button><button type="button" onClick={() => move(1, 0)} disabled={!connected} aria-label="Move right">→</button></div>
-            </div>
-            <p>Movement changes your presence position for other room participants.</p>
-          </div>
         </aside>
       </div>
 
       <section className="card voice-controls immersive-v6-voice" aria-label="Room voice controls">
-        <h2>Voice communication</h2>
-        <p className="muted">Live voice is sent peer-to-peer and is not recorded by ECHO. Turn on the microphone only when you choose to speak.</p>
-        <p role="status" aria-live="polite">{voiceStatus} · {voiceConnected ? 'Peer audio connected' : 'Waiting for voice peers'}</p>
-        <label>Microphone
-          <select value={microphoneId} onChange={event => {
-            setMicrophoneId(event.target.value);
-            if (micActive) void startMicrophone(event.target.value);
-          }}>
-            <option value="">Default microphone</option>
-            {microphones.map((device, index) => <option key={device.deviceId || index} value={device.deviceId}>{device.label || `Microphone ${index + 1}`}</option>)}
-          </select>
-        </label>
-        <div className="voice-actions">
-          {!micActive
-            ? <button className="button" type="button" disabled={!connected} onClick={() => void startMicrophone()}>Speak as Avatar</button>
-            : <button className="button" type="button" onClick={() => void stopMicrophone()}>Stop microphone</button>}
-          <button className="button ghost" type="button" disabled={!micActive} onClick={() => void toggleMute()}>{muted ? 'Unmute' : 'Mute'}</button>
-          {roomOwner ? <button className="button ghost" type="button" onClick={() => {
-            const enableEcho = !echoMode;
-            setEchoMode(enableEcho);
-            if (enableEcho) {
-              void stopMicrophone('AI mode selected');
-            } else {
-              stopAi();
-            }
-          }}>{echoMode ? 'Switch to live voice' : 'Let ECHO Speak'}</button> : null}
-          {(aiSpeaking || aiBusy) && <button className="button ghost" type="button" onClick={stopAi}>Stop AI speech</button>}
+        <div className="immersive-v6-controls-heading">
+          <div><span className="section-kicker">MEETING CONTROLS</span><h2>Call controls</h2></div>
+          <p role="status" aria-live="polite">{voiceStatus} · {voiceConnected ? 'Audio connected' : 'Waiting for audio peers'}</p>
         </div>
-        <div className="immersive-v6-camera-controls">
-          <div>
-            <h3>Camera</h3>
-            <p className="muted smallprint">Camera starts off. Your browser asks permission only when you turn it on. Video goes directly to room peers and is not recorded or stored by ECHO.</p>
-          </div>
+        <div className="voice-actions immersive-v6-call-actions">
+          {!micActive
+            ? <button className="button" type="button" disabled={!connected} onClick={() => void startMicrophone()}>Turn microphone on</button>
+            : <button className="button" type="button" onClick={() => void stopMicrophone()}>Turn microphone off</button>}
+          <button className="button ghost" type="button" disabled={!micActive} onClick={() => void toggleMute()}>{muted ? 'Unmute' : 'Mute'}</button>
           {cameraActive
             ? <button className="button ghost" type="button" onClick={() => stopCamera()}>Turn camera off</button>
             : <button className="button" type="button" disabled={!connected || cameraStarting} onClick={() => void startCamera()}>
               {cameraStarting ? 'Starting camera…' : 'Turn camera on'}
             </button>}
         </div>
-        {cameraError ? <p className="error" role="alert">{cameraError}</p> : null}
-        <div className="audio-meter" aria-label="Microphone activity"><span style={{ width: `${Math.round(micLevel * 100)}%` }}/></div>
-        {echoMode && <>
-          <label>ECHO identity
-            <select value={echoId} onChange={event => setEchoId(event.target.value)}>
-              {echoesList.map(echo => <option key={echo.id} value={echo.id}>{echo.name}</option>)}
+        <details className="immersive-v6-advanced">
+          <summary>Microphone and camera settings <span>Optional</span></summary>
+          <label>Microphone
+            <select value={microphoneId} onChange={event => {
+              setMicrophoneId(event.target.value);
+              if (micActive) void startMicrophone(event.target.value);
+            }}>
+              <option value="">Default microphone</option>
+              {microphones.map((device, index) => <option key={device.deviceId || index} value={device.deviceId}>{device.label || `Microphone ${index + 1}`}</option>)}
             </select>
           </label>
-          <form className="voice-prompt" onSubmit={event => void askEcho(event)}>
-            <input aria-label="Ask ECHO" value={question} onChange={event => setQuestion(event.target.value)} placeholder="Ask your ECHO…" maxLength={2000}/>
-            <button className="button" type="submit" disabled={!echoId || !question.trim() || aiBusy || aiSpeaking}>{aiBusy ? 'Responding…' : 'Ask and speak'}</button>
-          </form>
-          <p className="muted smallprint">ECHO identifies its speech as AI. Meeting responses use only your ECHO profile and public knowledge; private memories are not shared.</p>
-        </>}
+          <p className="muted smallprint">Camera and microphone start off. Video and voice go directly to room peers and are not recorded by ECHO.</p>
+        </details>
+        {cameraError ? <p className="error" role="alert">{cameraError}</p> : null}
+        <details className="immersive-v6-advanced">
+          <summary>ECHO voice assistant <span>Optional</span></summary>
+          <p className="muted smallprint">The host can enable AI voice responses. Chat generation needs available API credits; local eSpeak-NG speaks the reply. ECHO identifies its speech as AI and uses only the selected profile’s public knowledge.</p>
+          {roomOwner ? <div className="voice-actions">
+            <button className="button ghost" type="button" onClick={() => {
+              const enableEcho = !echoMode;
+              setEchoMode(enableEcho);
+              if (enableEcho) {
+                void stopMicrophone('AI mode selected');
+              } else {
+                stopAi();
+              }
+            }}>{echoMode ? 'Switch to live voice' : 'Let ECHO Speak'}</button>
+            {(aiSpeaking || aiBusy) ? <button className="button ghost" type="button" onClick={stopAi}>Stop AI speech</button> : null}
+          </div> : null}
+          {echoMode && <>
+            <label>ECHO identity
+              <select value={echoId} onChange={event => setEchoId(event.target.value)}>
+                {echoesList.map(echo => <option key={echo.id} value={echo.id}>{echo.name}</option>)}
+              </select>
+            </label>
+            <form className="voice-prompt" onSubmit={event => void askEcho(event)}>
+              <input aria-label="Ask ECHO" value={question} onChange={event => setQuestion(event.target.value)} placeholder="Ask your ECHO…" maxLength={2000}/>
+              <button className="button" type="submit" disabled={!echoId || !question.trim() || aiBusy || aiSpeaking}>{aiBusy ? 'Responding…' : 'Ask and speak'}</button>
+            </form>
+          </>}
+        </details>
         {error && <p className="error" role="alert">{error}</p>}
       </section>
 
-      <section className="card immersive-v6-notes" aria-labelledby="room-notes-heading">
-        <span className="section-kicker">AI MEETING ASSISTANT</span>
-        <h2 id="room-notes-heading">ECHO AI note-taker</h2>
-        <p className="muted">No audio or transcript is stored by ECHO. If the host starts notes, every attendee must opt in and start speech recognition on their own device. Your browser's speech service may process audio; recognized text passes through ECHO in memory and is sent to its configured AI provider only when the host saves a summary. ECHO stores the summary for the host.</p>
+      <details className="card immersive-v6-notes" aria-labelledby="room-notes-heading" open={notesRequested || notesConsent}>
+        <summary><span className="section-kicker">OPTIONAL AI</span><strong id="room-notes-heading">Meeting notes</strong><span>{notesRequested ? 'Consent requested or notes active' : 'Off'}</span></summary>
+        <div className="immersive-v6-notes-content">
+        <p className="muted">No audio or transcript is stored by ECHO. Every attendee must opt in before speech recognition starts. Your browser’s speech service may process audio; ECHO sends the transcript to its AI provider only when the host saves a summary.</p>
         {roomOwner ? <>
           <div className="voice-actions">
             {!notesRequested
@@ -1563,11 +1569,14 @@ export default function Immersive() {
           </div> : null}
         </> : <p className="muted">The host has not started note-taking. Voice is not transcribed unless all attendees explicitly opt in.</p>}
         {notesError ? <p className="error" role="alert">{notesError}</p> : null}
-      </section>
+        </div>
+      </details>
 
       <section className="immersive-v6-chat" aria-label="Room text conversation">
         <div className="immersive-v6-chat-head"><div><span className="section-kicker">LIVE CONVERSATION</span><h2>Room chat</h2></div><span>{connected ? "Connected" : "Offline"}</span></div>
-        <div className="immersive-v6-voice-chat-tools">
+        <details className="immersive-v6-chat-advanced" open={voiceRecording || voiceFinishing || speakingToChat}>
+          <summary>Voice messages and translation <span>Optional</span></summary>
+          <div className="immersive-v6-voice-chat-tools">
           <div className="immersive-v6-translation-settings">
             <label htmlFor="room-speech-language">I will speak</label>
             <select id="room-speech-language" value={speechLanguage} onChange={event => setSpeechLanguage(event.target.value)}>
@@ -1593,7 +1602,8 @@ export default function Immersive() {
           </div>
           {translationConsent && !speechSupported ? <p className="error">This browser can send voice recordings, but does not support speech recognition for translated text.</p> : null}
           {voiceChatError ? <p className="error" role="alert">{voiceChatError}</p> : null}
-        </div>
+          </div>
+        </details>
         <div className="room-messages" aria-label="Room messages" role="log" aria-live="polite" aria-relevant="additions">
           {messages.length ? messages.map(message => <article className="room-message" key={message.id}>
             <strong>{message.name}</strong>
@@ -1615,7 +1625,7 @@ export default function Immersive() {
         </form>
       </section>
       <div ref={audioContainer} aria-hidden="true" style={{ display: 'none' }}/>
-      <p className="muted smallprint">Room video and voice use direct peer-to-peer WebRTC for small groups. A public STUN server is used; networks requiring TURN relay may not connect. This is not a virtual camera or a Google Meet, Zoom, or Teams bot.</p>
+      <p className="muted smallprint">Peer-to-peer video and voice are intended for small groups. ECHO does not join external meeting apps.</p>
     </main>
   </Layout>;
 }

@@ -8,6 +8,7 @@ from app.api.live_avatar import (
     SANDBOX_AVATAR_ID,
     _stop_liveavatar_provider_session,
     _session_sandbox,
+    liveavatar_avatar_selectable,
     stop_liveavatar_session,
     _upsert_echo_context,
     _validate_public_https_url,
@@ -209,6 +210,9 @@ def test_sandbox_rejects_non_sandbox_avatars_but_allows_wayne():
     sandbox_config = SimpleNamespace(LIVEAVATAR_SANDBOX=True)
     production_config = SimpleNamespace(LIVEAVATAR_SANDBOX=False)
 
+    assert liveavatar_avatar_selectable(SANDBOX_AVATAR_ID, True)
+    assert not liveavatar_avatar_selectable("configured-avatar", True)
+    assert liveavatar_avatar_selectable("configured-avatar", False)
     assert _session_sandbox(sandbox_config, SANDBOX_AVATAR_ID) is True
     with pytest.raises(HTTPException) as unavailable:
         _session_sandbox(sandbox_config, "configured-avatar")
@@ -334,6 +338,8 @@ def test_echo_context_only_includes_private_knowledge_after_opt_in(monkeypatch):
     assert calls[0][0:2] == ("POST", "/v1/contexts")
     assert "Public fact" in calls[0][2]["prompt"]
     assert "Private fact" not in calls[0][2]["prompt"]
+    assert "Answer questions clearly and directly" in calls[0][2]["prompt"]
+    assert "instead of guessing" in calls[0][2]["prompt"]
     assert calls[1][0:2] == ("PATCH", "/v1/contexts/provider-context")
     assert "Private fact" in calls[1][2]["prompt"]
     assert db.commits == 2

@@ -6,15 +6,11 @@ import logging
 import secrets
 import smtplib
 import ssl
-import shutil
-import subprocess
-import tempfile
 import time
-from pathlib import Path
 from urllib.parse import urlencode
 from pydantic import BaseModel, EmailStr, Field, field_validator
 from fastapi.responses import Response as FastAPIResponse
-from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from fastapi import APIRouter, Depends, File, HTTPException, Request, Response, UploadFile
 from sqlalchemy import delete
 from sqlmodel import Session, select
 from app.core.db import session_dep
@@ -23,10 +19,31 @@ from app.core.config import secure_cookie_for_origin, settings
 from app.core.limit import limit
 from app.core.ai import reply
 from app.core.knowledge import relevant_document_context
-from app.models.entities import User, PasswordResetToken, Echo, Memory, Usage, Conversation, ChatTurn, KnowledgeDocument, UploadedDocument
-from app.api.schemas import Register, Login, UserOut, EchoCreate, EchoUpdate, EchoOut, PublicEcho, ChatRequest, ChatResponse
-from app.core.knowledge import retrieve_approved_knowledge
-from app.api.schemas import Register, Login, UserOut, EchoCreate, EchoUpdate, EchoOut, PublicEcho, ChatRequest, ChatResponse, KnowledgeSourceOut
+from app.core.knowledge import retrieve_approved_knowledge, followup_retrieval_query
+from app.services.local_voice import synthesize_speech, transcribe_audio
+from app.models.entities import (
+    ChatTurn,
+    Conversation,
+    Echo,
+    KnowledgeDocument,
+    Memory,
+    PasswordResetToken,
+    UploadedDocument,
+    Usage,
+    User,
+)
+from app.api.schemas import KnowledgeSourceOut
+from app.api.schemas import (
+    ChatRequest,
+    ChatResponse,
+    EchoCreate,
+    EchoOut,
+    EchoUpdate,
+    Login,
+    PublicEcho,
+    Register,
+    UserOut,
+)
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
@@ -37,7 +54,10 @@ PASSWORD_RESET_MESSAGE = (
 
 class SpeechIn(BaseModel):
     text: str = Field(min_length=1, max_length=2000)
-    voice: str = Field(default="en-us", pattern="^(en-us|en-gb|en-sc)$")
+    voice: str = Field(
+        default="af_heart",
+        pattern="^(af_heart|af_bella|am_michael|bf_emma|en-us|en-gb|en-sc)$",
+    )
 
     @field_validator("text")
     @classmethod
@@ -171,28 +191,34 @@ def confirm_password_reset(
 @router.post("/avatar/speech")
 def avatar_speech(body: SpeechIn, request: Request, user: User = Depends(current_user)):
     limit(request, f"avatar-speech:{user.id}", 10, 60)
-    espeak = shutil.which("espeak-ng")
-    if not espeak:
-        raise HTTPException(status_code=503, detail="Text-to-speech engine unavailable")
-    with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as output:
-        output_path = output.name
     try:
-        subprocess.run(
-            [espeak, "-v", body.voice, "-s", "155", "-p", "48", "-w", output_path, "--stdin"],
-            check=True,
-            capture_output=True,
-            timeout=15,
-            input=body.text,
-            text=True,
-        )
-        with open(output_path, "rb") as audio:
-            return FastAPIResponse(content=audio.read(), media_type="audio/wav")
-    except subprocess.TimeoutExpired:
-        raise HTTPException(status_code=504, detail="Speech generation timed out")
-    except subprocess.CalledProcessError:
-        raise HTTPException(status_code=500, detail="Speech generation failed")
-    finally:
-        Path(output_path).unlink(missing_ok=True)
+        audio = synthesize_speech(body.text, body.voice)
+        return FastAPIResponse(content=audio, media_type="audio/wav")
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+
+@router.post("/avatar/transcribe")
+async def avatar_transcribe(
+    request: Request,
+    audio: UploadFile = File(...),
+    user: User = Depends(current_user),
+):
+    limit(request, f"avatar-transcribe:{user.id}", 6, 60)
+    recording = await audio.read(10 * 1024 * 1024 + 1)
+    if len(recording) > 10 * 1024 * 1024:
+        raise HTTPException(status_code=413, detail="Voice recording is larger than 10 MB.")
+    if not recording:
+        raise HTTPException(status_code=400, detail="Record a short voice question or type it instead.")
+    try:
+        transcript = transcribe_audio(recording)
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if not transcript:
+        raise HTTPException(status_code=422, detail="No speech detected. Try again or type your question.")
+    return {"text": transcript}
 def set_cookie(response: Response, user: User, request: Request):
     response.set_cookie("echo_session", token_for(user), httponly=True,
         secure=secure_cookie_for_origin(request.headers.get("origin")),
@@ -346,10 +372,6 @@ async def private_chat(echo_id: UUID, body: ChatRequest, request: Request,
     usage = db.exec(select(Usage).where(Usage.user_id == user.id, Usage.period == period)).first()
     if usage and usage.chat_count >= 100: raise HTTPException(429, 'Monthly free chat limit reached')
     approved = db.exec(select(Memory).where(Memory.echo_id == echo_id)).all()
-    retrieval = retrieve_approved_knowledge(approved, body.message, public=False)
-    documents = db.exec(select(UploadedDocument).where(UploadedDocument.echo_id == echo_id, UploadedDocument.owner_id == user.id)).all()
-    document_context = relevant_document_context(documents, body.message, public=False)
-    context = "\n".join(part for part in (retrieval.context, document_context) if part)
     # Use persisted owner history instead of untrusted client-authored assistant turns.
     previous = db.exec(
         select(ChatTurn).where(ChatTurn.echo_id == echo_id, ChatTurn.owner_id == user.id)
@@ -361,8 +383,28 @@ async def private_chat(echo_id: UUID, body: ChatRequest, request: Request,
             {"role": "user", "content": turn.user_message},
             {"role": "assistant", "content": turn.assistant_message[:2000]},
         ])
+    retrieval_question = followup_retrieval_query(
+        body.message, [turn.user_message for turn in reversed(previous)],
+    )
+    retrieval = retrieve_approved_knowledge(approved, retrieval_question, public=False)
+    documents = db.exec(
+        select(UploadedDocument).where(
+            UploadedDocument.echo_id == echo_id,
+            UploadedDocument.owner_id == user.id,
+        )
+    ).all()
+    document_context = relevant_document_context(
+        documents, retrieval_question, public=False,
+    )
+    context = "\n".join(
+        part for part in (retrieval.context, document_context) if part
+    )
     response = await reply(
-        echo, ChatRequest(message=body.message, history=trusted_history),
+        echo, ChatRequest(
+            message=body.message,
+            history=trusted_history,
+            engine=body.engine,
+        ),
         public=False, additional_knowledge=context,
     )
     response.sources = [
@@ -394,11 +436,28 @@ async def public_chat(handle: str, body: ChatRequest, request: Request, db: Sess
     echo = db.exec(select(Echo).where(Echo.handle == handle, Echo.is_public == True)).first()
     if not echo: raise HTTPException(status_code=404, detail="Public ECHO not found")
     approved = db.exec(select(Memory).where(Memory.echo_id == echo.id, Memory.visibility == 'public')).all()
-    retrieval = retrieve_approved_knowledge(approved, body.message, public=True)
-    documents = db.exec(select(UploadedDocument).where(UploadedDocument.echo_id == echo.id, UploadedDocument.visibility == 'public')).all()
-    document_context = relevant_document_context(documents, body.message, public=True)
-    context = "\n".join(part for part in (retrieval.context, document_context) if part)
-    response = await reply(echo, body, public=True, additional_knowledge=context)
+    public_uploads = db.exec(
+        select(UploadedDocument).where(
+            UploadedDocument.echo_id == echo.id, UploadedDocument.visibility == 'public',
+        )
+    ).all()
+    # Only user-authored text from this request can influence public retrieval.
+    # Public chat history is client-supplied and is never treated as trusted facts.
+    prior_questions = [message.content for message in body.history if message.role == 'user']
+    retrieval_question = followup_retrieval_query(body.message, prior_questions)
+    retrieval = retrieve_approved_knowledge(approved, retrieval_question, public=True)
+    document_context = relevant_document_context(
+        public_uploads, retrieval_question, public=True,
+    )
+    context = "\n".join(
+        part for part in (retrieval.context, document_context) if part
+    )
+    response = await reply(
+        echo,
+        ChatRequest(message=body.message, history=body.history),
+        public=True,
+        additional_knowledge=context,
+    )
     response.sources = [
         KnowledgeSourceOut(id=source.id, title=source.title)
         for source in retrieval.sources

@@ -1,12 +1,41 @@
 import type { Echo, EchoInput, Message, PublicEcho, User } from '../types';
 export const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000/api/v1';
-export const LIVE_AVATAR_SELECTION_EVENT = 'echo:liveavatar-selection-changed';
-export const LIVE_AVATAR_MODE_REQUEST_EVENT = 'echo:liveavatar-mode-request';
 export function apiWebSocketUrl(path: string): string {
   const url = new URL(`${API_BASE_URL.replace(/\/$/, '')}${path}`, window.location.href);
   url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
   return url.toString();
 }
+
+function apiErrorMessage(payload: unknown, fallback: string): string {
+  if (typeof payload === 'string') return payload.trim() || fallback;
+  if (Array.isArray(payload)) {
+    const messages = payload
+      .map(item => apiErrorMessage(item, ''))
+      .filter(Boolean);
+    return messages.join('; ') || fallback;
+  }
+  if (payload && typeof payload === 'object') {
+    const record = payload as Record<string, unknown>;
+    if (typeof record.msg === 'string' && record.msg.trim()) {
+      const location = Array.isArray(record.loc)
+        ? record.loc.filter((part): part is string | number => typeof part === 'string' || typeof part === 'number').join('.')
+        : '';
+      return location ? `${location}: ${record.msg}` : record.msg;
+    }
+    for (const key of ['detail', 'message', 'msg', 'error']) {
+      if (record[key] === undefined || record[key] === payload) continue;
+      const message = apiErrorMessage(record[key], '');
+      if (message) return message;
+    }
+  }
+  return fallback;
+}
+
+async function responseError(response: Response, fallback: string): Promise<Error> {
+  const payload = await response.json().catch(() => undefined);
+  return new Error(`${apiErrorMessage(payload, fallback)} (HTTP ${response.status})`);
+}
+
 export async function uploadAvatarPhoto(photo: File, presentation: 'female' | 'male'): Promise<{ status: string; progress: number; model_available: boolean; source: string }> {
   const bytes = new Uint8Array(await photo.arrayBuffer());
   let binary = '';
@@ -25,8 +54,7 @@ export async function uploadAvatarPhoto(photo: File, presentation: 'female' | 'm
     }),
   });
   if (!response.ok) {
-    const data = await response.json().catch(() => ({}));
-    throw new Error(data.detail || `Avatar generation failed (${response.status})`);
+    throw await responseError(response, 'Avatar generation failed');
   }
   return response.json();
 }
@@ -34,8 +62,7 @@ export async function uploadAvatarPhoto(photo: File, presentation: 'female' | 'm
 export async function fetchAvatarModel(): Promise<Blob> {
   const response = await fetch(`${API_BASE_URL}/avatar/model`, { credentials: 'include' });
   if (!response.ok) {
-    const data = await response.json().catch(() => ({}));
-    throw new Error(data.detail || `Avatar download failed (${response.status})`);
+    throw await responseError(response, 'Avatar download failed');
   }
   return response.blob();
 }
@@ -49,8 +76,7 @@ export async function importAvatarModel(model: File): Promise<{ status: string; 
     body: form,
   });
   if (!response.ok) {
-    const data = await response.json().catch(() => ({}));
-    throw new Error(data.detail || `Avatar import failed (${response.status})`);
+    throw await responseError(response, 'Avatar import failed');
   }
   return response.json();
 }
@@ -61,14 +87,13 @@ export async function request<T>(path: string, init: RequestInit = {}): Promise<
     headers: { 'Content-Type': 'application/json', ...init.headers },
   });
   if (!response.ok) {
-    const data = await response.json().catch(() => ({}));
-    throw new Error(data.detail || `Request failed (${response.status})`);
+    throw await responseError(response, 'Request failed');
   }
   if (response.status === 204) return undefined as T;
   return response.json();
 }
 export const auth = {
-  me: () => request<User>('/auth/me'),
+  me: (init: Pick<RequestInit, 'signal'> = {}) => request<User>('/auth/me', init),
   register: (body: { name: string; email: string; password: string }) => request<User>('/auth/register', { method: 'POST', body: JSON.stringify(body) }),
   login: (body: { email: string; password: string }) => request<User>('/auth/login', { method: 'POST', body: JSON.stringify(body) }),
   logout: () => request('/auth/logout', { method: 'POST', body: '{}' }),
@@ -82,7 +107,22 @@ export const echoes = {
   update: (id: string, body: EchoInput) => request<Echo>(`/echoes/${id}`, { method: 'PATCH', body: JSON.stringify(body) }),
   remove: (id: string) => request<void>(`/echoes/${id}`, { method: 'DELETE', body: '{}' }),
   public: (handle: string) => request<PublicEcho>(`/public/${encodeURIComponent(handle)}`),
-  chat: (path: string, message: string, history: Message[], signal?: AbortSignal) => request<{ reply: string; demo: boolean; sources?: Array<{id:string;title:string}> }>(path, { method: 'POST', body: JSON.stringify({ message, history }), signal }),
+  chat: (
+    path: string,
+    message: string,
+    history: Message[],
+    signal?: AbortSignal,
+    engine: 'default' | 'local' = 'default',
+  ) => request<{ reply: string; demo: boolean; sources?: Array<{id:string;title:string}> }>(path, {
+    method: 'POST',
+    body: JSON.stringify({ message, history, engine }),
+    signal,
+  }),
+  setLocalAvatar: (id: string, local_avatar_id: Echo['local_avatar_id']) =>
+    request<Echo>(`/echoes/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ local_avatar_id }),
+    }),
   history: (id: string) => request<Array<{id:string;user_message:string;assistant_message:string;created_at:string}>>(`/echoes/${encodeURIComponent(id)}/chat/history`),
   clearHistory: (id: string) => request<void>(`/echoes/${encodeURIComponent(id)}/chat/history`, { method: 'DELETE', body: '{}' }),
 };
@@ -114,26 +154,25 @@ export type UploadedDocument = {
 };
 
 export const documents = {
-  list: (echoId: string) => request<UploadedDocument[]>(`/studio/${encodeURIComponent(echoId)}/documents`),
+  list: (echoId: string) => request<UploadedDocument[]>(`/studio/${encodeURIComponent(echoId)}/uploaded-documents`),
   upload: async (echoId: string, file: File, visibility: 'private' | 'public'): Promise<UploadedDocument> => {
     const form = new FormData();
     form.append('file', file);
     form.append('visibility', visibility);
-    const response = await fetch(`${API_BASE_URL}/studio/${encodeURIComponent(echoId)}/documents`, {
+    const response = await fetch(`${API_BASE_URL}/studio/${encodeURIComponent(echoId)}/uploaded-documents`, {
       method: 'POST', credentials: 'include', body: form,
     });
     if (!response.ok) {
-      const data = await response.json().catch(() => ({}));
-      throw new Error(data.detail || `Upload failed (${response.status})`);
+      throw await responseError(response, 'Upload failed');
     }
     return response.json();
   },
   setVisibility: (echoId: string, documentId: string, visibility: 'private' | 'public') =>
-    request<UploadedDocument>(`/studio/${encodeURIComponent(echoId)}/documents/${encodeURIComponent(documentId)}`, {
+    request<UploadedDocument>(`/studio/${encodeURIComponent(echoId)}/uploaded-documents/${encodeURIComponent(documentId)}`, {
       method: 'PATCH', body: JSON.stringify({ visibility }),
     }),
   remove: (echoId: string, documentId: string) =>
-    request<void>(`/studio/${encodeURIComponent(echoId)}/documents/${encodeURIComponent(documentId)}`, {
+    request<void>(`/studio/${encodeURIComponent(echoId)}/uploaded-documents/${encodeURIComponent(documentId)}`, {
       method: 'DELETE', body: '{}',
     }),
 };
@@ -149,9 +188,7 @@ export async function importKnowledgeDocument(
     method: 'POST', credentials: 'include', body,
   });
   if (!response.ok) {
-    const result = await response.json().catch(() => ({}));
-    const detail = result.detail;
-    throw new Error(typeof detail === 'string' ? detail : `Import failed (${response.status})`);
+    throw await responseError(response, 'Import failed');
   }
   return response.json();
 }
@@ -288,8 +325,7 @@ async function uploadForm<T>(path: string, form: FormData): Promise<T> {
     body: form,
   });
   if (!response.ok) {
-    const data = await response.json().catch(() => ({}));
-    throw new Error(data.detail || `Upload failed (${response.status})`);
+    throw await responseError(response, 'Upload failed');
   }
   return response.json();
 }

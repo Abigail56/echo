@@ -11,14 +11,14 @@ The original fibre-optic line artwork lives at `frontend/public/echo-fiber-trail
 ## What actually works
 
 - Email/password accounts, Argon2 hashes, HTTP-only cookie sessions, logout
-- ECHO identity creator, customization, public profiles, and a shared skinned 3D starter avatar
+- ECHO identity creator, customization, public profiles, and three original stylized browser-3D starter avatars with per-ECHO saved selection
 - HeyGen LiveAvatar API authentication/status checks, dynamic public/account avatar catalogue, six configured avatar slots, saved per-user selection, and FULL/LITE session creation
 - Official `@heygen/liveavatar-web-sdk` FULL-mode video/session client; LITE video room and provider WebSocket audio path with 24 kHz mono PCM conversion and documented chunk buffering
 - Explicit per-session consent before sending an ECHO persona/public knowledge to a reusable LiveAvatar context; private knowledge requires a separate opt-in and consent scope is persisted
 - Optional consent-gated Avatar SDK Cloud API integration for generating and loading a user's rigged GLB avatar; independent from LiveAvatar credentials
-- Private and public chat; optional OpenAI-compatible chat endpoint (`AI_API_KEY`); without it, explicit demo mode
+- Private and public chat; an explicit local-only conversation mode uses the configured OpenAI-compatible local endpoint (`AI_LOCAL_FALLBACK_URL`) without contacting the external `AI_API_KEY` provider
 - Owner-managed memories with private/public visibility, deletion, and AI chat context
-- Browser speech recognition and text-to-speech when supported (not real-time streaming or voice cloning)
+- Local Kokoro neural speech synthesis and optional offline voice input using Vosk; typed questions remain available
 - World discovery, community creation/joining, text posts, connection requests, consent-based AI introductions
 - Intro transcript templates (not independent autonomous agents)
 - Free-plan chat usage counter and a billing overview (NO live payment collection)
@@ -103,7 +103,7 @@ minutes, and are stored only as hashes.
 
 ## LiveAvatar provider setup and verified scope
 
-The primary provider is HeyGen LiveAvatar. The official SDK is installed for the Next.js Pages Router client; the API key remains exclusively in the FastAPI backend. Existing six-slot settings are `LIVEAVATAR_AVATAR_1_ID` through `_6_ID`, with matching `_VOICE_ID` and `_MODEL` variables. They are passed through Docker Compose and are not exposed by provider status responses.
+ECHO Local 3D is the default Studio engine. HeyGen LiveAvatar remains an optional premium provider, with the official SDK installed for the Next.js Pages Router client; its API key remains exclusively in the FastAPI backend. Existing six-slot settings are `LIVEAVATAR_AVATAR_1_ID` through `_6_ID`, with matching `_VOICE_ID` and `_MODEL` variables. They are passed through Docker Compose and are not exposed by provider status responses.
 
 1. Create a LiveAvatar API key in the [LiveAvatar developer portal](https://app.liveavatar.com/developers).
 2. Keep the existing root `.env` and set `LIVEAVATAR_API_KEY` there. Do not put it in `NEXT_PUBLIC_*` variables or source control. The six avatar/voice/model groups can be configured independently.
@@ -118,7 +118,17 @@ The browser displays real provider video only after a provider session starts; b
 
 Avatar SDK remains optional for ECHO World 3D models and requires its own `AVATAR_SDK_CLIENT_ID` and `AVATAR_SDK_CLIENT_SECRET`; it is not required for video avatars. Tavus remains optional via `TAVUS_API_KEY` and `TAVUS_PAL_ID`.
 
-The local browser-rendered 3D avatar is an independent provider and remains available without LiveAvatar, Tavus, or Copilot MCP. `/api/v1/avatar/catalog` reports the local renderer alongside the remote providers and marks its capabilities accurately: it previews/imports GLB models but does not create remote live-video or managed-conversation sessions. ECHO uses the Tavus REST API directly from FastAPI; Copilot MCP is optional developer tooling, not an application runtime dependency.
+### Local avatar engine
+
+`/meeting` and Avatar Studio default to the local path. Daniel, Emily, and Alex are original stylized Three.js characters built from procedural geometry; the selected `local_avatar_id` is stored on the ECHO identity, independently of its personality and knowledge. The renderer is lightweight 3D, not photorealistic video.
+
+Local chat requests explicitly select the `local` engine. The backend sends them only to `AI_LOCAL_FALLBACK_URL` using `AI_LOCAL_FALLBACK_MODEL`; it does not attempt `AI_API_KEY` or silently fall back to a remote model. Configure an Ollama-compatible endpoint reachable from the backend. If it is unavailable or unset, the request returns an explicit service error.
+
+The local studio offers Kokoro's CPU neural voices and optional English voice input through a small Vosk model. Recordings begin only after clicking **Ask by voice**, are limited to 30 seconds, are transcribed on the ECHO backend, and are not stored; the transcript is inserted into the editable text field and is not sent until the user submits it. Browser microphone permission is required. Typing remains available if recording or transcription is unavailable. The first backend image build downloads the pinned Kokoro and Vosk model assets; speech then runs locally without an external speech API. Local compute, network, and ECHO's monthly chat quota may still apply; this path avoids HeyGen/Tavus streaming credits, not all operating costs.
+
+The Kokoro ONNX runtime is MIT-licensed and its Kokoro-82M model weights are Apache-2.0. The model card notes CC BY training data from [Koniwa](https://github.com/koniwa/koniwa) and [SIWIS](https://datashare.ed.ac.uk/handle/10283/2353). The Vosk small English model is Apache-2.0. See the [Kokoro model card](https://huggingface.co/hexgrad/Kokoro-82M) and [Vosk model list](https://alphacephei.com/vosk/models) for model details and attribution.
+
+The local studio does not delete or overwrite existing custom GLB models or provider avatar IDs. Photo/GLB setup and premium session controls remain under advanced settings. Merely viewing provider settings does not start a session; HeyGen LiveAvatar and Tavus remain manually selected premium services. `/api/v1/avatar/catalog` continues to report their capabilities separately from the local browser renderer. ECHO uses the Tavus REST API directly from FastAPI; Copilot MCP is optional developer tooling, not an application runtime dependency.
 
 ### Optional Tavus provider setup
 
@@ -132,7 +142,7 @@ Avatar Studio offers Tavus face and voice training using publicly reachable HTTP
 
 ## Migration and existing data
 
-The backend Docker entrypoint runs `alembic upgrade head` (see backend/Dockerfile). Migration `0009_liveavatar_consent` adds provider context references and persisted photo/persona consent metadata. Keep your existing Docker volume when upgrading. Back up the database before applying migrations.
+The backend Docker entrypoint runs `alembic upgrade head` (see backend/Dockerfile). Migration `0009_liveavatar_consent` adds provider context references and persisted photo/persona consent metadata; `0016_local_avatar_choice` adds a non-destructive local-avatar selection column to ECHO identities. Keep your existing Docker volume when upgrading. Back up the database before applying migrations.
 
 ## Safety and privacy boundaries
 

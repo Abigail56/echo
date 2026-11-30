@@ -56,17 +56,16 @@ export default function Layout({ children, loggedIn = false }: { children: React
       <nav className="sidebar-nav" aria-label="Workspace navigation">
         <p className="nav-section-label">STUDIO</p>
         <NavLink href="/dashboard" number="01" active={currentPath === '/dashboard' || currentPath.startsWith('/dashboard/') } onClick={() => setMenuOpen(false)}>Overview</NavLink>
-        <NavLink href="/creator" number="02" active={currentPath === '/creator'} onClick={() => setMenuOpen(false)}>Create an ECHO</NavLink>
-        <NavLink href="/avatar-lab" number="03" active={currentPath === '/avatar-lab'} onClick={() => setMenuOpen(false)}>Avatar Studio</NavLink>
-        <NavLink href="/meeting" number="04" active={currentPath === '/meeting'} onClick={() => setMenuOpen(false)}>Live presence</NavLink>
-        <p className="nav-section-label nav-section-world">WORLD</p>
-        <NavLink href="/world" number="05" active={currentPath === '/world' || currentPath.startsWith('/world/community')} onClick={() => setMenuOpen(false)}>Discover</NavLink>
-        <NavLink href="/world/rooms" number="06" active={currentPath === '/world/rooms' || currentPath.startsWith('/world/room') || currentPath.startsWith('/world/immersive')} onClick={() => setMenuOpen(false)}>Rooms</NavLink>
-        <NavLink href="/world/inbox" number="07" active={currentPath === '/world/inbox'} onClick={() => setMenuOpen(false)}>Introductions</NavLink>
+        <NavLink href="/avatar-lab" number="02" active={currentPath === '/avatar-lab' || currentPath === '/meeting'} onClick={() => setMenuOpen(false)}>Avatar Studio</NavLink>
+        <p className="nav-section-label nav-section-world">MEETINGS</p>
+        <NavLink href="/world/rooms" number="03" active={currentPath === '/world/rooms' || currentPath.startsWith('/world/room') || currentPath.startsWith('/world/immersive')} onClick={() => setMenuOpen(false)}>Meetings</NavLink>
+        <p className="nav-section-label nav-section-world">ECHO WORLD</p>
+        <NavLink href="/world" number="04" active={currentPath === '/world' || currentPath.startsWith('/world/community')} onClick={() => setMenuOpen(false)}>Discover</NavLink>
+        <NavLink href="/world/inbox" number="05" active={currentPath === '/world/inbox'} onClick={() => setMenuOpen(false)}>Introductions</NavLink>
       </nav>
       <div className="sidebar-bottom">
         <Link href="/billing" className={`side-link ${currentPath === '/billing' ? 'is-active' : ''}`} onClick={() => setMenuOpen(false)}>
-          <span className="side-link-number">08</span><span>Account & usage</span>
+          <span className="side-link-number">06</span><span>Account & usage</span>
         </Link>
         <div className="sidebar-note"><span>YOUR DIGITAL PRESENCE</span><strong>Always yours to direct.</strong></div>
         <button className="logout-button" onClick={async () => { await auth.logout(); router.push('/login'); }}>Sign out <span aria-hidden="true">↗</span></button>

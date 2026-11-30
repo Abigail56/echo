@@ -16,7 +16,9 @@ class Settings(BaseSettings):
     AI_API_KEY: str = ""
     AI_BASE_URL: str = "https://api.openai.com/v1"
     AI_MODEL: str = "gpt-4.1-mini"
-    AVATAR_PROVIDER: str = "liveavatar"
+    AI_LOCAL_FALLBACK_URL: str = ""
+    AI_LOCAL_FALLBACK_MODEL: str = "qwen2.5:1.5b"
+    AVATAR_PROVIDER: str = "local"
     LIVEAVATAR_API_KEY: str = ""
     LIVEAVATAR_DEFAULT_AVATAR_ID: str = ""
     LIVEAVATAR_ENABLED: bool = True

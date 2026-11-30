@@ -36,7 +36,7 @@ class DocumentVisibility(BaseModel):
     visibility: Literal["private", "public"]
 
 
-@router.get("/studio/{echo_id}/documents")
+@router.get("/studio/{echo_id}/uploaded-documents")
 def list_documents(echo_id: UUID, user: User = Depends(current_user),
                    db: Session = Depends(session_dep)):
     owned(echo_id, user, db)
@@ -48,7 +48,7 @@ def list_documents(echo_id: UUID, user: User = Depends(current_user),
     return [metadata(row) for row in rows]
 
 
-@router.post("/studio/{echo_id}/documents", status_code=201)
+@router.post("/studio/{echo_id}/uploaded-documents", status_code=201)
 def upload_document(echo_id: UUID, request: Request,
                     file: UploadFile = File(...),
                     visibility: Literal["private", "public"] = Form("private"),
@@ -80,7 +80,7 @@ def upload_document(echo_id: UUID, request: Request,
     return {**metadata(document), "truncated": truncated}
 
 
-@router.patch("/studio/{echo_id}/documents/{document_id}")
+@router.patch("/studio/{echo_id}/uploaded-documents/{document_id}")
 def update_document_visibility(echo_id: UUID, document_id: UUID,
                                body: DocumentVisibility,
                                user: User = Depends(current_user),
@@ -96,7 +96,7 @@ def update_document_visibility(echo_id: UUID, document_id: UUID,
     return metadata(document)
 
 
-@router.delete("/studio/{echo_id}/documents/{document_id}", status_code=204)
+@router.delete("/studio/{echo_id}/uploaded-documents/{document_id}", status_code=204)
 def remove_document(echo_id: UUID, document_id: UUID,
                     user: User = Depends(current_user),
                     db: Session = Depends(session_dep)):

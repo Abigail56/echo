@@ -82,21 +82,20 @@ export default function Rooms() {
   return <Layout loggedIn>
     <Head><title>Live Rooms | ECHO World</title><meta name="description" content="Create or join live ECHO World rooms for text chat, browser voice and 3D shared presence." /></Head>
     <main className="container world-rooms-page world-v5 world-v5-rooms">
-      <header className="world-v5-rooms-hero">
-        <div><span className="section-kicker">ECHO WORLD / LIVE ROOMS</span>
-          <h1>Every conversation<br /><em>starts somewhere.</em></h1>
-          <p>Create a room, share its invite link and meet by browser voice. ECHO can speak when you ask and take notes only after every attendee opts in.</p>
-          <Link className="button button-outline" href="/world">← Back to discovery</Link>
+      <header className="world-v5-rooms-hero world-v5-rooms-hero-simple">
+        <div><span className="section-kicker">ECHO WORLD / MEETINGS</span>
+          <h1>Meet in a room.</h1>
+          <p>Create a room or join a friend’s invite. Microphone and camera stay off until you turn them on.</p>
+          <Link className="button button-outline" href="/world">Explore ECHO World</Link>
         </div>
-        <div className="world-v5-rooms-visual" aria-hidden="true"><span>◎</span><i /><i /><i /></div>
       </header>
 
       {error ? <p className="error" role="alert">{error}</p> : null}
       {notice ? <p className="voice-status" role="status">{notice}</p> : null}
 
       <section className="room-create-panel world-v5-room-create">
-        <div><span className="section-kicker">CREATE A ROOM</span><h2>Make space for an idea.</h2>
-          <p>Give your conversation a name, then share a private invite link with friends.</p></div>
+        <div><span className="section-kicker">NEW MEETING</span><h2>Create a room</h2>
+          <p>Name it, then share the invite link with friends.</p></div>
         <form className="room-create-actions" onSubmit={event => void create(event)}>
           <label htmlFor="new-room-name" className="sr-only">Room name</label>
           <input id="new-room-name" placeholder="e.g. Creators' Lounge" minLength={3} maxLength={100} required value={name} onChange={event => setName(event.target.value)} />
@@ -128,7 +127,7 @@ export default function Rooms() {
           <button type="button" className="button" onClick={() => void copyInvite()}>Copy link</button></div>
         <p className="muted">The invite grants room access to anyone who has it. It stays limited to the network this ECHO site is hosted on.</p>
       </section> : null}
-      <p className="world-v5-note">Rooms use a live connection. Voice is peer-to-peer where supported, and permissions are requested only when you enable your microphone. Real-time room messaging may not be stored permanently.</p>
+      <p className="world-v5-note">Voice and video are peer-to-peer for small groups. Your camera and microphone are off until enabled.</p>
     </main>
   </Layout>;
 }

@@ -21,19 +21,11 @@
 .meeting-actions label { min-width: 0; display: flex; flex-direction: column; gap: 7px; color: var(--muted); font-size: .7rem; }
 .meeting-actions select { width: 100%; min-width: 0; min-height: 42px; padding: 9px 10px; color: var(--text); background: #09070e; border: 1px solid var(--border-strong); border-radius: 2px; }
 .meeting-actions .button { width: 100%; }
+.meeting-mic-test { display: grid; grid-template-columns: minmax(150px, 210px) minmax(0, 1fr); align-items: center; gap: 10px; margin-top: 10px; }
+.meeting-mic-test progress { width: 100%; accent-color: var(--purple); }
+.meeting-mic-test span { color: var(--muted); font-size: .72rem; line-height: 1.5; }
 .media-issues { margin-top: 12px; padding: 10px 12px; color: var(--warning); border: 1px solid #e7bd7244; background: #e7bd7209; font-size: .72rem; }
 .media-issues p { margin: 4px 0; line-height: 1.5; }
-.diagnostics { padding: 18px; background: #0c0a10; border: 1px solid var(--border); }
-.diagnostics h2 { margin: 0 0 13px; font-size: 1.05rem; }
-.diagnostic-list { display: grid; gap: 3px; }
-.diagnostic { display: grid; grid-template-columns: 9px 1fr; gap: 9px; align-items: start; padding: 9px 0; border-bottom: 1px solid var(--border); }
-.diagnostic:last-child { border-bottom: 0; }
-.diagnostic-dot { width: 7px; height: 7px; margin-top: 4px; background: var(--warning); border-radius: 50%; }
-.diagnostic-dot.ready { background: var(--success); }
-.diagnostic-dot.unavailable { background: var(--danger); }
-.diagnostic div { display: grid; gap: 4px; }
-.diagnostic strong { font-size: .72rem; }
-.diagnostic div span { color: var(--muted); font-size: .67rem; line-height: 1.45; }
 .meeting-sidebar-note { margin-top: 12px; padding: 14px; color: var(--muted); background: #7928ff0d; border-left: 2px solid var(--purple); font-size: .72rem; line-height: 1.6; }
 .meeting-sidebar-note strong { display: block; margin-bottom: 5px; color: var(--text); font-size: .74rem; }
 .meeting-avatar-title { display: flex; justify-content: space-between; gap: 10px; margin: 8px 0 0; color: var(--muted); font-size: .7rem; }
@@ -45,6 +37,7 @@
 }
 @media (max-width: 620px) {
   .meeting-actions, .meeting-grid > aside { grid-template-columns: 1fr; }
+  .meeting-mic-test { grid-template-columns: 1fr; }
   .meeting-preview { padding: 11px; }
   .meeting-empty { min-height: 145px; margin-top: -35%; }
 }

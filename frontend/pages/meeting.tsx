@@ -5,87 +5,76 @@ import { useEffect, useState } from 'react';
 import { useRouter } from 'next/router';
 import Layout from '../components/Layout';
 import { auth } from '../lib/api';
+import AvatarVoiceStudio from '../components/AvatarVoiceStudio';
 
 const MeetingAvatar = dynamic(() => import('../components/MeetingAvatar'), {
   ssr: false,
-  loading: () => <div className="presence-loading" role="status">Loading live avatar controls…</div>,
+  loading: () => <div className="presence-loading" role="status">Loading avatar session…</div>,
 });
-
-const steps = [
-  { number: '01', title: 'Choose a provider', detail: 'Select an available avatar from LiveAvatar or Tavus. Availability depends on your configured account.' },
-  { number: '02', title: 'Check your devices', detail: 'Review microphone input, browser permissions and connection diagnostics before starting.' },
-  { number: '03', title: 'Start with consent', detail: 'Make your AI use clear, choose the right speaking mode and end the session whenever you want.' },
-];
 
 export default function Meeting() {
   const router = useRouter();
   const [authenticated, setAuthenticated] = useState<boolean | null>(null);
+  const [advancedProvidersOpen, setAdvancedProvidersOpen] = useState(false);
 
   useEffect(() => {
     let active = true;
-    auth.me()
+    const controller = new AbortController();
+    const timeout = window.setTimeout(() => {
+      if (!active) return;
+      controller.abort();
+      setAuthenticated(false);
+      void router.replace('/login');
+    }, 12000);
+
+    auth.me({ signal: controller.signal })
       .then(() => { if (active) setAuthenticated(true); })
       .catch(() => {
-        if (!active) return;
+        if (!active || controller.signal.aborted) return;
         setAuthenticated(false);
         void router.replace('/login');
-      });
-    return () => { active = false; };
+      })
+      .finally(() => window.clearTimeout(timeout));
+    return () => {
+      active = false;
+      window.clearTimeout(timeout);
+      controller.abort();
+    };
   }, [router]);
 
   if (authenticated !== true) {
-    return <Layout><main className="container narrow"><p className="muted" role="status">{authenticated === null ? 'Checking your ECHO session…' : 'Redirecting to sign in…'}</p></main></Layout>;
+    return <Layout><main className="container narrow">
+      <p className="muted" role="status">
+        {authenticated === null ? 'Checking your ECHO session…' : <>Sign-in is required. <Link href="/login">Continue to sign in</Link>.</>}
+      </p>
+    </main></Layout>;
   }
 
   return <Layout loggedIn>
     <Head>
-      <title>Live Presence | ECHO</title>
-      <meta name="description" content="Configure a supported video avatar session, check your microphone and manage your ECHO presence with consent." />
+      <title>Live Studio | ECHO</title>
+      <meta name="description" content="Talk to your ECHO using its local avatar engine, with optional premium avatar services." />
     </Head>
     <main className="container meeting-page presence-v4">
-      <header className="presence-hero">
-        <div className="presence-hero-text">
-          <div className="section-kicker">ECHO STUDIO / LIVE PRESENCE</div>
-          <h1>Show up, on<br /><em>your terms.</em></h1>
-          <p>Bring a provider-backed avatar into a browser session. Choose the face, voice mode and permissions that fit your needs—without giving up control.</p>
-          <div className="presence-hero-actions">
-            <a className="button" href="#session-controls">Set up your session <span aria-hidden="true">↓</span></a>
-            <Link className="button button-outline" href="/avatar-lab">Avatar Studio <span aria-hidden="true">↗</span></Link>
-          </div>
+      <header className="presence-simple-header">
+        <div>
+          <span className="section-kicker">LOCAL BY DEFAULT</span>
+          <h1>Live Studio</h1>
+          <p>Talk to your ECHO with the local engine. Premium avatar sessions are optional and require your explicit start.</p>
         </div>
-        <aside className="presence-boundary" aria-label="Meeting integration capabilities">
-          <span className="presence-boundary-label"><i /> SESSION CONTROL</span>
-          <div className="presence-visual-orbit" aria-hidden="true"><div className="presence-visual-core">E</div></div>
-          <strong>A preview, not a virtual camera.</strong>
-          <p>A browser-based avatar session does not automatically join Zoom, Google Meet or Microsoft Teams, or create a system webcam.</p>
-        </aside>
+        <Link href="/world/rooms" className="button button-outline">Meet friends in a room <span aria-hidden="true">↗</span></Link>
       </header>
 
-      <section className="presence-setup" aria-labelledby="presence-how-heading">
-        <div className="presence-section-title">
-          <span className="section-kicker">BEFORE YOU CONNECT</span>
-          <h2 id="presence-how-heading">Ready when you are.</h2>
-        </div>
-        <div className="presence-steps">
-          {steps.map(step => <article key={step.number} className="presence-step">
-            <span className="presence-step-number">{step.number}</span>
-            <h3>{step.title}</h3>
-            <p>{step.detail}</p>
-          </article>)}
-        </div>
-      </section>
-
-      <section id="session-controls" className="presence-session" aria-labelledby="presence-session-title">
+      <section id="session-controls" className="presence-session local-live-studio" aria-labelledby="presence-session-title">
         <div className="presence-section-heading">
-          <div><span className="section-kicker">YOUR LIVE WORKSPACE</span><h2 id="presence-session-title">Session controls.</h2></div>
-          <p>Provider availability and real connection diagnostics appear below. A session starts only when you choose to start it.</p>
+          <div><span className="section-kicker">CREDIT-FREE AVATAR PATH</span><h2 id="presence-session-title">Start with local ECHO</h2></div>
+          <p>Typed chat and local speech. This lightweight 3D preview is not photorealistic video and does not use a microphone.</p>
         </div>
-        <MeetingAvatar />
-      </section>
-
-      <section className="presence-trust" aria-label="Privacy and session guidance">
-        <div><span className="section-kicker">PRIVACY FIRST</span><h2>Stay in control.</h2><p>AI-operated sessions, third-party provider processing and microphone streaming must be disclosed and used with permission. Review settings before sharing private knowledge.</p></div>
-        <Link href="/dashboard" className="button button-outline">Return to Studio <span aria-hidden="true">↗</span></Link>
+        <AvatarVoiceStudio />
+        <details className="studio-advanced-tools premium-provider-settings" onToggle={event => setAdvancedProvidersOpen(event.currentTarget.open)}>
+          <summary><span><strong>Advanced Settings · HeyGen LiveAvatar and Tavus</strong><small>Premium provider selection, microphone, diagnostics, and session controls</small></span><i aria-hidden="true">+</i></summary>
+          {advancedProvidersOpen ? <div className="studio-advanced-content"><MeetingAvatar /></div> : null}
+        </details>
       </section>
     </main>
   </Layout>;

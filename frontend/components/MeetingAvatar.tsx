@@ -11,8 +11,6 @@ import { Room, RoomEvent, Track } from 'livekit-client';
 import {
   echoes,
   liveAvatars,
-  LIVE_AVATAR_MODE_REQUEST_EVENT,
-  LIVE_AVATAR_SELECTION_EVENT,
 } from '../lib/api';
 import { CVIProvider } from '../app/components/cvi/components/cvi-provider';
 import { Conversation as TavusConversation } from '../app/components/cvi/components/conversation';
@@ -159,6 +157,9 @@ export default function MeetingAvatar() {
   const roomRef = useRef<Room | null>(null);
   const socketRef = useRef<WebSocket | null>(null);
   const micStreamRef = useRef<MediaStream | null>(null);
+  const microphoneTestStreamRef = useRef<MediaStream | null>(null);
+  const microphoneTestContextRef = useRef<AudioContext | null>(null);
+  const microphoneTestFrameRef = useRef<number | null>(null);
   const tavusMicStreamRef = useRef<MediaStream | null>(null);
   const tavusStartedAtRef = useRef<number | null>(null);
   const audioContextRef = useRef<AudioContext | null>(null);
@@ -196,6 +197,10 @@ export default function MeetingAvatar() {
   const [faceId, setFaceId] = useState('');
   const [microphones, setMicrophones] = useState<MediaDeviceInfo[]>([]);
   const [microphoneId, setMicrophoneId] = useState('');
+  const [microphoneTestActive, setMicrophoneTestActive] = useState(false);
+  const [microphoneTestStarting, setMicrophoneTestStarting] = useState(false);
+  const [microphoneTestLevel, setMicrophoneTestLevel] = useState(0);
+  const [microphoneTestStatus, setMicrophoneTestStatus] = useState('');
   const [status, setStatus] = useState('Checking video avatar provider…');
   const [connectionState, setConnectionState] = useState('Not connected');
   const [active, setActive] = useState(false);
@@ -208,43 +213,6 @@ export default function MeetingAvatar() {
   const [conversationUrl, setConversationUrl] = useState('');
   const [tavusConversationId, setTavusConversationId] = useState('');
   const [error, setError] = useState('');
-
-  useEffect(() => {
-    const handleAvatarSelection = (event: Event) => {
-      const avatarId = (event as CustomEvent<{ avatarId?: unknown }>).detail?.avatarId;
-      if (typeof avatarId !== 'string' || !avatarId) return;
-      if (active || connecting) {
-        setError('End the current session before changing its avatar.');
-        return;
-      }
-      setProvider('liveavatar');
-      setAvatarId(avatarId);
-      setError('');
-      setStatus('Selected LiveAvatar is ready. Choose a speaking mode and start the session.');
-    };
-    const handleModeRequest = (event: Event) => {
-      const requestedMode = (event as CustomEvent<{ mode?: unknown }>).detail?.mode;
-      if (requestedMode !== 'FULL' && requestedMode !== 'LITE') return;
-      if (active || connecting) {
-        setError('End the current session before changing speaking mode.');
-        document.getElementById('video-presence')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-        return;
-      }
-      setProvider('liveavatar');
-      setMode(requestedMode);
-      setError('');
-      setStatus(requestedMode === 'LITE'
-        ? 'Speak as Avatar selected · your microphone will drive the LiveAvatar session after you start it.'
-        : 'Let ECHO Speak selected · LiveAvatar will manage the AI conversation after you start it.');
-      document.getElementById('video-presence')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    };
-    window.addEventListener(LIVE_AVATAR_SELECTION_EVENT, handleAvatarSelection);
-    window.addEventListener(LIVE_AVATAR_MODE_REQUEST_EVENT, handleModeRequest);
-    return () => {
-      window.removeEventListener(LIVE_AVATAR_SELECTION_EVENT, handleAvatarSelection);
-      window.removeEventListener(LIVE_AVATAR_MODE_REQUEST_EVENT, handleModeRequest);
-    };
-  }, [active, connecting]);
 
   const refreshProviderData = useCallback(async () => {
     setError('');
@@ -309,7 +277,10 @@ export default function MeetingAvatar() {
             ? previous
             : preference.face_id && selectableFaces.some(face => face.id === preference.face_id)
               ? preference.face_id
-              : current.tavus.default_face_id || selectableFaces.find(face => face.is_default)?.id || selectableFaces[0]?.id || ''
+              : selectableFaces.find(face => face.id === current.tavus.default_face_id)?.id
+                || selectableFaces.find(face => face.is_default)?.id
+                || selectableFaces[0]?.id
+                || ''
         ));
       } else {
         setFaceId('');
@@ -334,6 +305,87 @@ export default function MeetingAvatar() {
       setError(`Could not list microphones: ${messageFrom(cause)}`);
     }
   }, []);
+
+  const stopMicrophoneTest = useCallback(async (nextStatus = 'Microphone test stopped') => {
+    if (microphoneTestFrameRef.current !== null) cancelAnimationFrame(microphoneTestFrameRef.current);
+    microphoneTestFrameRef.current = null;
+    microphoneTestStreamRef.current?.getTracks().forEach(track => {
+      track.onended = null;
+      track.stop();
+    });
+    microphoneTestStreamRef.current = null;
+    const context = microphoneTestContextRef.current;
+    microphoneTestContextRef.current = null;
+    if (context && context.state !== 'closed') {
+      try {
+        await context.close();
+      } catch (cause) {
+        setError(`Could not close the microphone test: ${messageFrom(cause)}`);
+      }
+    }
+    setMicrophoneTestActive(false);
+    setMicrophoneTestLevel(0);
+    setMicrophoneTestStatus(nextStatus);
+  }, []);
+
+  async function testMicrophone() {
+    if (microphoneTestStarting) return;
+    setMicrophoneTestStarting(true);
+    setMicrophoneTestStatus('Requesting microphone permission…');
+    setError('');
+    try {
+      await stopMicrophoneTest('Requesting microphone permission…');
+      const capture = await openMicrophone(microphoneId);
+      const stream = capture.stream;
+      microphoneTestStreamRef.current = stream;
+      if (capture.deviceId) setMicrophoneId(capture.deviceId);
+
+      const context = new AudioContext();
+      microphoneTestContextRef.current = context;
+      await context.resume();
+      const analyser = context.createAnalyser();
+      analyser.fftSize = 512;
+      context.createMediaStreamSource(stream).connect(analyser);
+      const samples = new Uint8Array(analyser.fftSize);
+      let lastPaint = 0;
+      const sample = (now: number) => {
+        if (microphoneTestStreamRef.current !== stream) return;
+        analyser.getByteTimeDomainData(samples);
+        let energy = 0;
+        for (const value of samples) {
+          const amplitude = (value - 128) / 128;
+          energy += amplitude * amplitude;
+        }
+        const rms = Math.sqrt(energy / samples.length);
+        if (now - lastPaint > 75) {
+          setMicrophoneTestLevel(Math.min(1, rms * 8));
+          lastPaint = now;
+        }
+        microphoneTestFrameRef.current = requestAnimationFrame(sample);
+      };
+      stream.getAudioTracks().forEach(track => {
+        track.onended = () => { void stopMicrophoneTest('Microphone disconnected'); };
+      });
+      setMicrophoneTestActive(true);
+      setMicrophoneTestStatus(
+        capture.usedFallback
+          ? `Using ${capture.label} because the selected microphone was unavailable. Speak to test it.`
+          : `Testing ${capture.label}. Speak to check the input level.`,
+      );
+      microphoneTestFrameRef.current = requestAnimationFrame(sample);
+      await refreshMicrophones();
+    } catch (cause) {
+      await stopMicrophoneTest('Microphone test failed');
+      const name = cause instanceof DOMException ? cause.name : '';
+      setError(name === 'NotAllowedError' || name === 'PermissionDeniedError'
+        ? 'Microphone permission was denied. Allow microphone access in browser settings and try again.'
+        : name === 'NotFoundError' || name === 'DevicesNotFoundError'
+          ? 'No microphone was found. Connect a microphone and try again.'
+          : `Could not test the microphone: ${messageFrom(cause)}`);
+    } finally {
+      setMicrophoneTestStarting(false);
+    }
+  }
 
   const flushLiteAudio = useCallback((socket: WebSocket, force = false) => {
     let targetBytes = firstAudioChunkRef.current ? 28800 : 48000;
@@ -501,9 +553,10 @@ export default function MeetingAvatar() {
     void refreshProviderData();
     void refreshMicrophones();
     return () => {
+      void stopMicrophoneTest();
       void stopSession();
     };
-  }, [refreshMicrophones, refreshProviderData, stopSession]);
+  }, [refreshMicrophones, refreshProviderData, stopMicrophoneTest, stopSession]);
 
   useEffect(() => {
     if (provider !== 'tavus' || !active || !tavusConversationId) return;
@@ -654,7 +707,7 @@ export default function MeetingAvatar() {
   async function startLiteAudio(stream: MediaStream) {
     if (audioContextRef.current) return;
     const AudioContextConstructor = window.AudioContext;
-    const context = new AudioContextConstructor({ sampleRate: 24000 });
+    const context = new AudioContextConstructor();
     await context.resume();
     const source = context.createMediaStreamSource(stream);
     const processor = context.createScriptProcessor(2048, 1, 1);
@@ -938,6 +991,7 @@ export default function MeetingAvatar() {
       setError('Choose an ECHO profile before authorizing it for this FULL session.');
       return;
     }
+    await stopMicrophoneTest('Microphone test stopped for the live session.');
     setError('');
     startingSessionRef.current = true;
     const generation = ++sessionGenerationRef.current;
@@ -960,11 +1014,11 @@ export default function MeetingAvatar() {
       const detail = messageFrom(cause);
       if (!isCurrentSessionStart(generation)) return;
       setError(detail);
-      setStatus('Avatar session could not be started.');
+      setStatus(`Avatar session could not be started: ${detail}`);
       setConnectionState('Failed');
       await stopSession();
       setError(previous => previous === detail ? detail : `${detail} ${previous}`);
-      setStatus('Avatar session could not be started.');
+      setStatus(`Avatar session could not be started: ${detail}`);
       setConnectionState('Failed');
     } finally {
       startingSessionRef.current = false;
@@ -990,14 +1044,33 @@ export default function MeetingAvatar() {
     }
   }
 
-  const selectedAvatar = avatarLibrary.find(avatar => avatar.provider === 'liveavatar' && avatar.id === avatarId);
+  const selectableAvatarLibrary = avatarLibrary.filter(avatar => avatar.selectable);
+  const selectedAvatar = selectableAvatarLibrary.find(avatar => avatar.provider === 'liveavatar' && avatar.id === avatarId);
   const selectedTavusFace = tavusFaces.find(face => face.id === faceId);
   const selectedEcho = echoProfiles.find(echo => echo.id === echoId);
   const sandboxAvatarBlocked = Boolean(provider === 'liveavatar' && sandbox && avatarId && avatarId !== SANDBOX_AVATAR_ID);
   const cleanupPending = Boolean(sessionIdRef.current);
+  const startUnavailableReason = active || connecting ? '' : provider === 'liveavatar'
+    ? !providerStatus?.liveavatar.authenticated
+      ? 'LiveAvatar is not authenticated. Check the API configuration and refresh status.'
+      : !avatarId
+        ? 'Choose a supported LiveAvatar face from the avatar library.'
+        : sandboxAvatarBlocked
+          ? 'Sandbox supports only Wayne. Select Wayne for a sandbox test, or configure a credited production session.'
+          : mode === 'FULL' && shareEchoPersona && !echoId
+            ? 'Select an ECHO profile, or turn off persona sharing.'
+            : ''
+    : !providerStatus?.tavus.authenticated || !providerStatus?.tavus.pal_accessible
+      ? 'Tavus PAL is unavailable for this account. Check the provider status and plan.'
+    : !tavusFaces.some(face => face.id === faceId && face.selectable)
+        ? 'Select an eligible Tavus face before starting a session.'
+        : '';
   const activeMicrophone = microphones.find(device => device.deviceId === microphoneId);
   const tavusAudioTrack = tavusMicStreamRef.current?.getAudioTracks()[0];
-  const selectedAvatarKey = `${provider}:${provider === 'tavus' ? faceId : avatarId}`;
+  const selectedAvatarKey = selectableAvatarLibrary.some(avatar => (
+    avatar.provider === provider && avatar.id === (provider === 'tavus' ? faceId : avatarId)
+  )) ? `${provider}:${provider === 'tavus' ? faceId : avatarId}` : '';
+  const selectableLiveAvatars = selectableAvatarLibrary.filter(avatar => avatar.provider === 'liveavatar');
   const selectableTavusFaces = tavusFaces.filter(face => face.selectable);
 
   return <CVIProvider><div className="meeting-grid">
@@ -1035,7 +1108,9 @@ export default function MeetingAvatar() {
                 : <video ref={videoRef} autoPlay playsInline className="meeting-video" />}
       <audio ref={audioRef} autoPlay />
       {!active && (provider === 'tavus' ? Boolean(selectedTavusFace?.preview_url || selectedTavusFace?.thumbnail_url) : Boolean(selectedAvatar?.preview_url || selectedAvatar?.thumbnail_url))
-        ? <p className="muted smallprint">This is a muted preview, not a live avatar session. Start a conversation to hear live avatar audio; provider credits may apply.</p>
+        ? <p className="muted smallprint">{provider === 'liveavatar' && sandbox
+          ? 'This is a muted preview. The Wayne sandbox runs short test sessions without consuming credits.'
+          : 'This is a muted preview, not a live avatar session. Production LiveAvatar and Tavus sessions may consume provider credits.'}</p>
         : null}
       {provider === 'tavus' ? <TavusNetworkDiagnostics active={active && Boolean(conversationUrl)} /> : null}
       {provider === 'tavus' && latencyMs !== null ? <p className="muted smallprint">Tavus join-to-video-ready: {latencyMs} ms. This measures session creation through the first playable remote provider video.</p> : null}
@@ -1060,51 +1135,78 @@ export default function MeetingAvatar() {
               void liveAvatars.setTavusPreference(nextId).catch(cause => setError(messageFrom(cause)));
             }
             setError('');
-          }} disabled={active || cleanupPending || !avatarLibrary.length}>
-            {!avatarLibrary.length ? <option value="">No provider avatars are available</option> : null}
-            <optgroup label="HeyGen LiveAvatar">
-              {avatarLibrary.filter(avatar => avatar.provider === 'liveavatar').map(avatar => (
+          }} disabled={active || cleanupPending || microphoneTestActive || microphoneTestStarting || !selectableAvatarLibrary.length}>
+            <option value="">{selectableAvatarLibrary.length ? 'Choose an available avatar' : 'No eligible provider avatars are available'}</option>
+            {selectableLiveAvatars.length ? <optgroup label="HeyGen LiveAvatar">
+              {selectableLiveAvatars.map(avatar => (
                 <option
                   key={`liveavatar:${avatar.id}`}
                   value={`liveavatar:${avatar.id}`}
-                  disabled={!avatar.selectable || (sandbox && avatar.id !== SANDBOX_AVATAR_ID)}
                 >
-                  {avatar.name}{sandbox && avatar.id !== SANDBOX_AVATAR_ID ? ' · unavailable in Sandbox' : ''}{avatar.configured_slot ? ` · ECHO slot ${avatar.configured_slot}` : ''}{avatar.is_default ? ' · Default' : ''}{avatar.status !== 'ACTIVE' ? ` · ${avatar.status || 'unavailable'}` : ''}
+                  {avatar.name}{avatar.configured_slot ? ` · ECHO slot ${avatar.configured_slot}` : ''}{avatar.is_default ? ' · Default' : ''}
                 </option>
               ))}
-            </optgroup>
-            <optgroup label={providerStatus?.tavus.pal_name || 'Tavus PAL'}>
-              {tavusFaces.map(face => (
-                <option key={`tavus:${face.id}`} value={`tavus:${face.id}`} disabled={!face.selectable}>
-                  {face.name}{face.configured ? ` · ECHO slot ${face.slot}` : ''}{face.is_default ? ' · PAL default' : ''}{!face.selectable ? ` · ${face.status === 'completed' ? 'plan restricted' : face.status || 'unavailable'}` : ''}
+            </optgroup> : null}
+            {selectableTavusFaces.length ? <optgroup label={providerStatus?.tavus.pal_name || 'Tavus PAL'}>
+              {selectableTavusFaces.map(face => (
+                <option key={`tavus:${face.id}`} value={`tavus:${face.id}`}>
+                  {face.name}{face.configured ? ` · ECHO slot ${face.slot}` : ''}{face.is_default ? ' · PAL default' : ''}
                 </option>
               ))}
-            </optgroup>
+            </optgroup> : null}
           </select>
         </label>
-        {provider === 'liveavatar' && sandbox ? <p className="muted smallprint">Sandbox supports Wayne only; other LiveAvatar avatars are unavailable until Sandbox is disabled in the backend configuration.</p> : null}
       </div>
       {provider === 'liveavatar' ? <div className="meeting-actions">
         <label>LiveAvatar session mode
-          <select value={mode} onChange={event => setMode(event.target.value as Mode)} disabled={active || cleanupPending}>
-            <option value="FULL">FULL · autonomous conversational AI (2 credits/minute)</option>
-            <option value="LITE">LITE · original microphone passthrough, no AI conversation (1 credit/minute)</option>
+          <select value={mode} onChange={event => {
+            const nextMode = event.target.value === 'LITE' ? 'LITE' : 'FULL';
+            setMode(nextMode);
+            setStatus(nextMode === 'LITE'
+              ? 'Speak as Avatar selected. Start the session to stream your microphone to LiveAvatar.'
+              : 'LiveAvatar AI conversation selected. Start the session to let LiveAvatar listen and respond.');
+          }} disabled={active || cleanupPending || microphoneTestActive || microphoneTestStarting}>
+            <option value="LITE">Speak as Avatar · LITE microphone passthrough {sandbox ? '(sandbox, no credits)' : '(1 credit/minute)'}</option>
+            <option value="FULL">LiveAvatar AI conversation · FULL {sandbox ? '(sandbox, no credits)' : '(2 credits/minute)'}</option>
           </select>
+          <span className="muted smallprint">{sandbox
+            ? 'Sandbox supports Wayne only and is for short, no-credit tests. ' : ''}
+            {mode === 'LITE'
+              ? 'LITE sends your microphone audio to the avatar. It does not answer questions or generate speech.'
+              : 'FULL sends your microphone audio to LiveAvatar’s AI, which generates the avatar’s reply using its configured voice.'}</span>
         </label>
         <label>Microphone
-          <select value={microphoneId} onChange={event => setMicrophoneId(event.target.value)} disabled={active || cleanupPending}>
+          <select value={microphoneId} onChange={event => setMicrophoneId(event.target.value)} disabled={active || cleanupPending || microphoneTestActive || microphoneTestStarting}>
             <option value="">Automatic available microphone</option>
             {microphones.map((device, index) => <option key={device.deviceId || index} value={device.deviceId}>{device.label || `Microphone ${index + 1}`}</option>)}
           </select>
         </label>
       </div> : <div className="meeting-actions">
         <label>Microphone
-          <select value={microphoneId} onChange={event => setMicrophoneId(event.target.value)} disabled={active || cleanupPending}>
+          <select value={microphoneId} onChange={event => setMicrophoneId(event.target.value)} disabled={active || cleanupPending || microphoneTestActive || microphoneTestStarting}>
             <option value="">Automatic available microphone</option>
             {microphones.map((device, index) => <option key={device.deviceId || index} value={device.deviceId}>{device.label || `Microphone ${index + 1}`}</option>)}
           </select>
         </label>
       </div>}
+      <div className="meeting-mic-test">
+        <button
+          className="button ghost"
+          type="button"
+          onClick={() => microphoneTestActive
+            ? void stopMicrophoneTest()
+            : void testMicrophone()}
+          disabled={active || connecting || cleanupPending || microphoneTestStarting}
+        >
+          {microphoneTestStarting ? 'Requesting microphone…' : microphoneTestActive ? 'Stop microphone test' : 'Test microphone'}
+        </button>
+        {microphoneTestActive ? <progress aria-label="Microphone input level" max={1} value={microphoneTestLevel} /> : null}
+        <span role="status" aria-live="polite">
+          {microphoneTestActive
+            ? microphoneTestLevel > 0.02 ? 'Microphone input detected.' : 'Microphone is on. Speak to check the input level.'
+            : microphoneTestStatus || 'Test the microphone locally before starting; test audio is not sent to a provider.'}
+        </span>
+      </div>
       {provider === 'tavus' ? <div className="avatar-option-panel">
         <h3>AI representative & meeting invitation</h3>
         <p className="muted">Tavus Full Pipeline is independently AI-operated and uses the PAL's configured voice. For Speak as ECHO, select LiveAvatar LITE; it streams your original microphone audio to the avatar. These modes are distinct.</p>
@@ -1121,8 +1223,8 @@ export default function MeetingAvatar() {
         <p className="muted smallprint">The invite address is for Tavus's configured conferencing layer. Invite the AI representative through the meeting platform's own calendar/invitation flow. This does not replace your webcam with an ECHO virtual camera.</p>
       </div> : null}
       {provider === 'liveavatar' && mode === 'FULL' ? <div className="avatar-option-panel">
-        <h3>Let ECHO speak</h3>
-        <p className="muted">FULL mode is AI-operated by LiveAvatar. Choose whether to share one of your ECHO profiles; nothing is sent unless you authorize it below.</p>
+        <h3>Optional ECHO profile for LiveAvatar</h3>
+        <p className="muted">FULL mode’s AI conversation runs on LiveAvatar, not ECHO chat. You may authorize an ECHO profile to personalize its provider context; nothing is sent unless you opt in below.</p>
         <label className="avatar-consent">
           <input
             type="checkbox"
@@ -1162,17 +1264,18 @@ export default function MeetingAvatar() {
       </div> : null}
       <div className="meeting-actions">
         {!active && !cleanupPending
-          ? <button className="button" type="button" onClick={() => void startSession()} disabled={connecting || (provider === 'liveavatar' ? !providerStatus?.liveavatar.authenticated || !avatarId || sandboxAvatarBlocked || (mode === 'FULL' && shareEchoPersona && !echoId) : !providerStatus?.tavus.authenticated || !providerStatus?.tavus.pal_accessible || (!faceId && !providerStatus.tavus.default_face_id))}>
-            {connecting ? 'Connecting…' : `Start ${provider === 'tavus' ? 'Tavus' : mode} video avatar`}
+          ? <button className="button" type="button" onClick={() => void startSession()} disabled={connecting || (provider === 'liveavatar' ? !providerStatus?.liveavatar.authenticated || !selectedAvatar || sandboxAvatarBlocked || (mode === 'FULL' && shareEchoPersona && !echoId) : !providerStatus?.tavus.authenticated || !providerStatus?.tavus.pal_accessible || !selectableTavusFaces.some(face => face.id === faceId))}>
+            {connecting ? 'Connecting…' : provider === 'tavus' ? 'Start Tavus video avatar' : mode === 'LITE' ? 'Start Speak as Avatar session' : 'Start LiveAvatar AI conversation'}
           </button>
           : <button className="button ghost" type="button" onClick={() => void stopSession()}>{active ? 'End avatar session' : 'Retry session cleanup'}</button>}
         <button className="button ghost" type="button" onClick={() => void toggleMute()} disabled={!active}>{muted ? 'Unmute microphone' : 'Mute microphone'}</button>
         <button className="button ghost" type="button" onClick={() => { void refreshProviderData(); void refreshMicrophones(); }} disabled={active || cleanupPending}>Refresh status</button>
       </div>
+      {startUnavailableReason ? <p className="warning-badge" role="status">Why Start is unavailable: {startUnavailableReason}</p> : null}
       <div className="media-issues" role="status">
         <p><strong>Session:</strong> {status}</p>
         <p><strong>Transport:</strong> {connectionState}{quality ? ` · quality ${quality}` : ''}</p>
-        <p><strong>Microphone:</strong> {activeMicrophone?.label || (microphoneId ? 'Selected input' : 'Choose input before connecting')}</p>
+        <p><strong>Microphone:</strong> {activeMicrophone?.label || (microphoneId ? 'Selected input' : 'Default input · test before connecting')}</p>
         {sandboxAvatarBlocked ? <p className="warning-badge">Sandbox only supports the Wayne avatar. Disable Sandbox for configured or personalized avatars; production sessions use provider credits.</p> : null}
         {mode === 'LITE' && provider === 'liveavatar' && latencyMs !== null ? <p><strong>Speech-to-avatar response:</strong> {latencyMs} ms (measured from audio submission to provider speaking event)</p> : null}
       </div>
@@ -1181,32 +1284,5 @@ export default function MeetingAvatar() {
       {provider === 'liveavatar' && mode === 'FULL' ? <p className="muted smallprint">FULL sends microphone audio to LiveAvatar’s managed speech-recognition, AI and voice pipeline. The avatar is AI-operated and speaks with its configured provider voice; this mode does not preserve the user’s original voice. Disclose digital-avatar and AI use to meeting participants.</p> : null}
       {provider === 'tavus' ? <p className="muted smallprint">Tavus runs the configured PAL's AI conversation. ECHO's Speak as ECHO mode is LiveAvatar LITE, which streams your original microphone audio. Tavus's documented Echo mode supports direct text/audio events, but is not used as an unverified continuous microphone passthrough here.</p> : null}
     </section>
-    <aside className="diagnostics card">
-      <h2>Meeting readiness</h2>
-      <div className="diagnostic-list">
-        <Diagnostic label="Local 3D avatar engine" ready={Boolean(providerStatus?.local.available)} detail={providerStatus?.local.message || 'Checking local renderer'} />
-        <Diagnostic label="LiveAvatar API" ready={Boolean(providerStatus?.liveavatar.authenticated)} detail={providerStatus?.liveavatar.message || 'Checking credentials'} />
-        <Diagnostic label="Tavus PAL" ready={Boolean(providerStatus?.tavus.pal_accessible)} detail={providerStatus?.tavus.message || 'Checking credentials'} />
-        <Diagnostic label="Real-time video" ready={streamReady} detail={streamReady ? 'Provider video track received' : 'Starts after an authenticated session'} />
-        <Diagnostic label="Microphone" ready={microphones.length > 0} detail={microphones.length ? `${microphones.length} input(s) detected` : 'No microphone detected'} />
-        <Diagnostic label="WebRTC transport" ready={connectionState.toLowerCase().includes('connected')} detail={connectionState} />
-        <Diagnostic label="Session mode" ready={true} detail={provider === 'liveavatar' ? (mode === 'FULL' ? 'Managed autonomous AI conversation' : 'Live microphone audio to avatar video') : 'Tavus managed conversation'} />
-        <Diagnostic label="Virtual camera" ready={false} detail="A local Ubuntu desktop bridge is required; this web build does not expose a system camera device." />
-        <Diagnostic label="External meeting attendance" ready={false} detail="ECHO does not join Google Meet, Zoom or Teams as an autonomous participant." />
-      </div>
-      <div className="provider-status">
-        <h3>Provider requirements</h3>
-        <p className="muted">{providerStatus?.liveavatar.message || 'Set LIVEAVATAR_API_KEY in the backend environment.'}</p>
-        <p className="muted">{sandbox ? 'LiveAvatar Sandbox is enabled. It provides only the documented Wayne avatar for short, approximately one-minute tests.' : 'Production sessions consume provider credits: FULL 2/minute, LITE 1/minute.'}</p>
-        {providerStatus?.tavus.enabled ? <p className="muted">Tavus: {providerStatus.tavus.message}</p> : null}
-        {providerStatus?.tavus.configured_faces_available !== undefined ? <p className="muted">Configured Tavus faces ready for this plan: {providerStatus.tavus.configured_faces_available}/8.</p> : null}
-        {providerStatus?.tavus.conferencing_email ? <p className="muted">Tavus conferencing is configured. Invite {providerStatus.tavus.conferencing_email} through the meeting client for an AI representative; it is separate from webcam replacement.</p> : null}
-      </div>
-      <p className="muted smallprint">Digital-avatar use should be disclosed to meeting participants. ECHO video can be previewed here; a browser page alone cannot create a selectable operating-system camera.</p>
-    </aside>
   </div></CVIProvider>;
-}
-
-function Diagnostic({ label, ready, detail }: { label: string; ready: boolean; detail: string }) {
-  return <div className="diagnostic"><span className={`diagnostic-dot ${ready ? 'ready' : 'warning'}`} /><div><strong>{label}</strong><span>{detail}</span></div></div>;
 }

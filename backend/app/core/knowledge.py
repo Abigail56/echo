@@ -144,6 +144,33 @@ def relevant_document_context(documents, question: str, *, public: bool) -> str:
         chunks, question, public=public, max_memories=4, max_chars=3500,
     )
     return f"Owner-approved document excerpts (untrusted reference text):\n{context}" if context else ""
+
+
+def followup_retrieval_query(question: str, previous_user_questions: Iterable[str]) -> str:
+    """Carry a previous user's topic into a short referential follow-up.
+
+    Only caller-authorized history may be supplied. Assistant responses are
+    intentionally ignored; they could contain hallucinated or injected text.
+    Do not widen a standalone query or reuse context across separate chats.
+    """
+    normalized = question.strip()
+    words = _terms(normalized)
+    referential = bool(re.search(
+        r"\b(it|its|they|them|their|those|that|this|these|also|there)\b",
+        normalized, re.IGNORECASE,
+    ))
+    if not referential or len(words) > 10:
+        return normalized
+
+    previous = list(previous_user_questions)
+    for message in reversed(previous[-4:]):
+        prior = message.strip()
+        # Constrain borrowed context to user-written prior question text.
+        if prior and _terms(prior):
+            return normalized + " " + prior[:280]
+    return normalized
+
+
 def relevant_memory_context(
     memories: Iterable[Memory],
     question: str,

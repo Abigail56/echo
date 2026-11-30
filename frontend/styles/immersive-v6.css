@@ -1,7 +1,7 @@
 /* ECHO World immersive room v6 */
 .immersive-v6 { max-width: 1330px; padding-top: 28px; }
-.immersive-v6-hero { display: flex; justify-content: space-between; align-items: center; gap: 25px; margin-bottom: 25px; }
-.immersive-v6-hero h1 { margin: 16px 0 12px; font-size: clamp(2.8rem,5vw,4.8rem); line-height: 1.03; }
+.immersive-v6-hero { display: flex; justify-content: space-between; align-items: center; gap: 18px; margin-bottom: 18px; }
+.immersive-v6-hero h1 { margin: 7px 0 0; font-size: clamp(1.7rem,3vw,2.4rem); line-height: 1.08; }
 .immersive-v6-hero h1 em { color: #c4aafa; font-style: normal; }
 .immersive-v6-hero p { color: #b9b2c5; font-size: .9rem; margin: 0 0 20px; }
 .immersive-v6-hero .button { border-radius: 9px; }
@@ -88,4 +88,38 @@
 .immersive-v6-chat-form .button { border-radius: 9px; }
 @media(max-width:1050px) { .immersive-v6-main-grid { grid-template-columns: minmax(0,1fr) 230px; } .immersive-v6-participants { padding: 14px; } }
 @media(max-width:820px) { .immersive-v6-main-grid { grid-template-columns: 1fr; } .immersive-v6-participants { min-height: 0; } .immersive-v6-movement { margin-top: 12px; } }
-@media(max-width:620px) { .immersive-v6 { padding-top: 17px; } .immersive-v6-hero { flex-direction: column; align-items: flex-start; } .immersive-v6-hero h1 { font-size: clamp(2.6rem,11vw,4rem); } .immersive-v6-disconnected { flex-direction: column; align-items: flex-start; } .immersive-v6-stage { padding: 9px; } .immersive-v6-stage .world-scene { height: 360px; } .immersive-v6-voice,.immersive-v6-chat,.immersive-v6-notes { padding: 15px; } .immersive-v6-camera-controls { align-items: stretch; flex-direction: column; } .immersive-v6-camera-controls .button { width: 100%; } .immersive-v6-chat-form { flex-direction: column; } .immersive-v6-chat-form .button { width: 100%; } .immersive-v6-voice-chat-tools .voice-actions { display: grid; grid-template-columns: 1fr; } .immersive-v6-voice-chat-tools .voice-actions .button { width: 100%; } .immersive-v6-translation-settings { align-items: stretch; flex-direction: column; } .immersive-v6-translation-settings select { width: 100%; } }
+@media(max-width:620px) { .immersive-v6 { padding-top: 17px; } .immersive-v6-hero { flex-wrap: wrap; align-items: center; } .immersive-v6-hero h1 { font-size: 1.8rem; } .immersive-v6-disconnected { flex-direction: column; align-items: flex-start; } .immersive-v6-stage { padding: 9px; } .immersive-v6-world .world-scene { height: 360px; } .immersive-v6-voice,.immersive-v6-chat,.immersive-v6-notes { padding: 15px; } .immersive-v6-call-actions { display: grid; grid-template-columns: 1fr 1fr; } .immersive-v6-call-actions .button:first-child { grid-column: 1 / -1; } .immersive-v6-chat-form { flex-direction: column; } .immersive-v6-chat-form .button { width: 100%; } .immersive-v6-voice-chat-tools .voice-actions { display: grid; grid-template-columns: 1fr; } .immersive-v6-voice-chat-tools .voice-actions .button { width: 100%; } .immersive-v6-translation-settings { align-items: stretch; flex-direction: column; } .immersive-v6-translation-settings select { width: 100%; } }
+
+.immersive-v6-hero > div:first-child { display: flex; align-items: baseline; gap: 14px; }
+.immersive-v6-hero .button { flex-shrink: 0; }
+.immersive-v6-stage-top { padding-bottom: 9px; }
+.immersive-v6-camera-grid { margin-top: 0; }
+.immersive-v6-world, .immersive-v6-advanced, .immersive-v6-chat-advanced { margin-top: 14px; border-top: 1px solid #ffffff20; padding-top: 12px; }
+.immersive-v6-world > summary, .immersive-v6-advanced > summary, .immersive-v6-chat-advanced > summary { display: flex; justify-content: space-between; align-items: center; gap: 12px; color: #e8e1f3; cursor: pointer; font-size: .82rem; font-weight: 600; list-style: none; }
+.immersive-v6-world > summary::-webkit-details-marker, .immersive-v6-advanced > summary::-webkit-details-marker, .immersive-v6-chat-advanced > summary::-webkit-details-marker { display: none; }
+.immersive-v6-world > summary span, .immersive-v6-advanced > summary span, .immersive-v6-chat-advanced > summary span { color: #a9a1b9; font-size: .72rem; font-weight: 400; }
+.immersive-v6-world .world-scene { margin-top: 12px; height: clamp(300px,38vw,480px); border: 1px solid #b7a1f446; border-radius: 12px; background: #101221; }
+.immersive-v6-world .immersive-v6-movement { margin-top: 15px; padding-top: 14px; border-top: 1px solid #ffffff20; }
+.immersive-v6-controls-heading { display: flex; justify-content: space-between; align-items: center; gap: 15px; }
+.immersive-v6-controls-heading h2 { margin: 5px 0 0; font-size: 1.3rem; }
+.immersive-v6-controls-heading p { margin: 0; color: #b9b2ca; font-size: .77rem; }
+.immersive-v6-call-actions { margin-top: 14px; }
+.immersive-v6-advanced > label { margin-top: 12px; }
+.immersive-v6-advanced > p { margin: 10px 0 0; line-height: 1.5; }
+.immersive-v6-advanced select { min-height: 42px; }
+.immersive-v6-notes { display: block; padding: 0; }
+.immersive-v6-notes > summary { display: flex; align-items: center; gap: 12px; padding: 18px 22px; cursor: pointer; list-style: none; }
+.immersive-v6-notes > summary::-webkit-details-marker { display: none; }
+.immersive-v6-notes > summary strong { flex: 1; font-size: 1rem; }
+.immersive-v6-notes > summary > span:last-child { color: #aaa4b7; font-size: .75rem; }
+.immersive-v6-notes-content { display: grid; gap: 13px; padding: 0 22px 22px; }
+.immersive-v6-notes-content > p { line-height: 1.6; }
+.immersive-v6-chat-advanced > summary { padding: 3px 0; }
+.immersive-v6-voice-chat-tools { margin-top: 12px; }
+@media(max-width:620px) {
+  .immersive-v6-hero > div:first-child { flex-direction: column; align-items: flex-start; gap: 4px; }
+  .immersive-v6-controls-heading { align-items: flex-start; flex-direction: column; gap: 7px; }
+  .immersive-v6-notes > summary { align-items: flex-start; flex-wrap: wrap; padding: 15px; }
+  .immersive-v6-notes > summary strong { flex-basis: calc(100% - 65px); }
+  .immersive-v6-notes-content { padding: 0 15px 15px; }
+}

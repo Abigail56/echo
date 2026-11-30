@@ -17,10 +17,13 @@ def avatar_provider_registry(config: Any) -> dict[str, dict[str, Any]]:
             "capabilities": {
                 "3d_preview": True,
                 "glb_import": True,
+                "text_conversation": True,
+                "speech_synthesis": True,
+                "speech_recognition": False,
                 "live_video": False,
                 "managed_conversation": False,
             },
-            "message": "Available locally in Avatar Studio; does not require a remote provider or MCP.",
+            "message": "Local 3D preview, ECHO text conversation, and local speech synthesis; no managed video session.",
             "error": None,
         },
         "liveavatar": {
