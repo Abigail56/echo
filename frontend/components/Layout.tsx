@@ -55,14 +55,12 @@ export default function Layout({ children, loggedIn = false }: { children: React
       <div className="workspace-label"><span className="live-indicator" /> PERSONAL INTELLIGENCE</div>
       <nav className="sidebar-nav" aria-label="Workspace navigation">
         <p className="nav-section-label">STUDIO</p>
-        <NavLink href="/dashboard" number="01" active={currentPath === '/dashboard' || currentPath.startsWith('/dashboard/') } onClick={() => setMenuOpen(false)}>Overview</NavLink>
-        <NavLink href="/creator" number="02" active={currentPath === '/creator'} onClick={() => setMenuOpen(false)}>Create an ECHO</NavLink>
-        <NavLink href="/avatar-lab" number="03" active={currentPath === '/avatar-lab'} onClick={() => setMenuOpen(false)}>Avatar Studio</NavLink>
-        <NavLink href="/meeting" number="04" active={currentPath === '/meeting'} onClick={() => setMenuOpen(false)}>Live presence</NavLink>
-        <p className="nav-section-label nav-section-world">WORLD</p>
-        <NavLink href="/world" number="05" active={currentPath === '/world' || currentPath.startsWith('/world/community')} onClick={() => setMenuOpen(false)}>Discover</NavLink>
-        <NavLink href="/world/rooms" number="06" active={currentPath === '/world/rooms' || currentPath.startsWith('/world/room') || currentPath.startsWith('/world/immersive')} onClick={() => setMenuOpen(false)}>Rooms</NavLink>
-        <NavLink href="/world/inbox" number="07" active={currentPath === '/world/inbox'} onClick={() => setMenuOpen(false)}>Introductions</NavLink>
+        <NavLink href="/dashboard" number="01" active={currentPath === '/dashboard' || currentPath.startsWith('/dashboard/') } onClick={() => setMenuOpen(false)}>Home</NavLink>
+        <NavLink href="/creator" number="02" active={currentPath === '/creator'} onClick={() => setMenuOpen(false)}>My ECHO</NavLink>
+        <NavLink href="/avatar-lab" number="03" active={currentPath === '/avatar-lab'} onClick={() => setMenuOpen(false)}>My Avatar</NavLink>
+        <NavLink href="/meeting" number="04" active={currentPath === '/meeting'} onClick={() => setMenuOpen(false)}>Live Studio</NavLink>
+        <p className="nav-section-label nav-section-world">COMMUNITY</p>
+        <NavLink href="/world" number="05" active={worldActive} onClick={() => setMenuOpen(false)}>ECHO World</NavLink>
       </nav>
       <div className="sidebar-bottom">
         <Link href="/billing" className={`side-link ${currentPath === '/billing' ? 'is-active' : ''}`} onClick={() => setMenuOpen(false)}>
