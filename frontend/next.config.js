@@ -11,6 +11,13 @@ const nextConfig = {
       },
     ];
   },
+
+  async redirects() {
+    return [
+      { source: '/avatar-lab', destination: '/chat', permanent: false },
+      { source: '/world/:path*', destination: '/dashboard', permanent: false },
+    ];
+  },
 };
 
 module.exports = nextConfig;

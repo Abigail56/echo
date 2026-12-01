@@ -33,13 +33,13 @@ export default function Register() {
     <Head><title>Create an account | ECHO</title><meta name="description" content="Create an ECHO account and shape your personal digital presence." /></Head>
     <main className="echo-auth">
       <section className="echo-auth-intro">
-        <span className="new-section-caption">AN IDENTITY THAT'S YOURS</span>
+        <span className="new-section-caption">YOUR PERSONAL AI, YOURS TO DIRECT</span>
         <h1>Start something<br /><span>meaningful.</span></h1>
         <p>Your digital presence begins with your choices. Create an account and decide what your ECHO knows and shares.</p>
         <div className="echo-auth-points" aria-label="ECHO account benefits">
           <span><i aria-hidden="true">✓</i> Create a personal ECHO identity</span>
           <span><i aria-hidden="true">✓</i> Set public and private boundaries</span>
-          <span><i aria-hidden="true">✓</i> Explore communities and introductions</span>
+          <span><i aria-hidden="true">✓</i> Chat privately with your ECHO</span>
         </div>
       </section>
       <form className="echo-auth-form" onSubmit={submit} aria-label="Create account">

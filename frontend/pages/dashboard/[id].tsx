@@ -1,12 +1,10 @@
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/router';
 import Link from 'next/link';
+import Head from 'next/head';
 import Layout from '../../components/Layout';
 import EchoForm from '../../components/EchoForm';
-import Chat from '../../components/Chat';
-import MemoryPanel from '../../components/MemoryPanel';
-import DocumentPanel from '../../components/DocumentPanel';
-import { echoes } from '../../lib/api';
+import { echoes, isUnauthorizedError } from '../../lib/api';
 import type { Echo, EchoInput } from '../../types';
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -35,7 +33,7 @@ export default function Studio() {
       })
       .catch(cause => {
         if (!active) return;
-        if (cause instanceof Error && cause.message === 'Login required') {
+        if (isUnauthorizedError(cause)) {
           void router.replace('/login');
         } else {
           setError(cause instanceof Error ? cause.message : 'Could not load this ECHO.');
@@ -68,25 +66,27 @@ export default function Studio() {
   }
 
   return <Layout loggedIn>
+    <Head><title>{echo ? `${echo.name} | ECHO` : 'Representative | ECHO'}</title></Head>
     <main className="container narrow">
       <Link href="/dashboard" className="back">← All ECHOs</Link>
       {error && <p className="error" role="alert">{error}</p>}
       {loading ? <p className="muted" role="status">Loading ECHO…</p> : echo ? <>
         <div className="page-head">
           <div>
-            <div className="eyebrow">ECHO STUDIO</div>
+            <div className="eyebrow">MY REPRESENTATIVE</div>
             <h1>{echo.name}</h1>
-            <p className="muted">Edit your identity and test its conversation.</p>
+            <p className="muted">Manage this ECHO’s identity, personality, and sharing settings.</p>
           </div>
-          {echo.is_public && <Link className="button ghost" href={`/e/${echo.handle}`}>View public profile ↗</Link>}
+          <div className="memory-v8-actions">
+            <Link className="button button-outline small" href={`/chat?echoId=${encodeURIComponent(echo.id)}`}>Open private chat</Link>
+            <Link className="button button-outline small" href="/brain">Manage ECHO Brain</Link>
+            {echo.is_public ? <Link className="button ghost small" href={`/e/${echo.handle}`}>View public profile ↗</Link> : null}
+          </div>
         </div>
         <EchoForm key={echo.id} initial={echo} onSave={save} busy={busy} />
-        <MemoryPanel echoId={echo.id}/>
-        <DocumentPanel echoId={echo.id}/>
         <div className="section-space">
-          <Chat key={echo.id} echoId={echo.id} path={`/echoes/${echo.id}/chat`} name={echo.name} />
+          <button className="danger" onClick={remove}>Delete ECHO permanently</button>
         </div>
-        <button className="danger" onClick={remove}>Delete ECHO permanently</button>
       </> : <p className="muted">This ECHO could not be loaded. <Link href="/dashboard">Return to your identities</Link>.</p>}
     </main>
   </Layout>;

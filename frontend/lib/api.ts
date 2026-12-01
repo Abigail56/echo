@@ -1,5 +1,18 @@
 import type { Echo, EchoInput, Message, PublicEcho, User } from '../types';
 export const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000/api/v1';
+export const CHAT_INITIAL_DRAFT_KEY = 'echo-chat-initial-draft';
+
+export class ApiResponseError extends Error {
+  constructor(message: string, readonly status: number) {
+    super(message);
+    this.name = 'ApiResponseError';
+  }
+}
+
+export function isUnauthorizedError(cause: unknown): boolean {
+  return cause instanceof ApiResponseError && cause.status === 401;
+}
+
 export function apiWebSocketUrl(path: string): string {
   const url = new URL(`${API_BASE_URL.replace(/\/$/, '')}${path}`, window.location.href);
   url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
@@ -31,9 +44,9 @@ function apiErrorMessage(payload: unknown, fallback: string): string {
   return fallback;
 }
 
-async function responseError(response: Response, fallback: string): Promise<Error> {
+export async function apiResponseError(response: Response, fallback: string): Promise<Error> {
   const payload = await response.json().catch(() => undefined);
-  return new Error(`${apiErrorMessage(payload, fallback)} (HTTP ${response.status})`);
+  return new ApiResponseError(`${apiErrorMessage(payload, fallback)} (HTTP ${response.status})`, response.status);
 }
 
 export async function uploadAvatarPhoto(photo: File, presentation: 'female' | 'male'): Promise<{ status: string; progress: number; model_available: boolean; source: string }> {
@@ -54,7 +67,7 @@ export async function uploadAvatarPhoto(photo: File, presentation: 'female' | 'm
     }),
   });
   if (!response.ok) {
-    throw await responseError(response, 'Avatar generation failed');
+    throw await apiResponseError(response, 'Avatar generation failed');
   }
   return response.json();
 }
@@ -62,7 +75,7 @@ export async function uploadAvatarPhoto(photo: File, presentation: 'female' | 'm
 export async function fetchAvatarModel(): Promise<Blob> {
   const response = await fetch(`${API_BASE_URL}/avatar/model`, { credentials: 'include' });
   if (!response.ok) {
-    throw await responseError(response, 'Avatar download failed');
+    throw await apiResponseError(response, 'Avatar download failed');
   }
   return response.blob();
 }
@@ -76,7 +89,7 @@ export async function importAvatarModel(model: File): Promise<{ status: string; 
     body: form,
   });
   if (!response.ok) {
-    throw await responseError(response, 'Avatar import failed');
+    throw await apiResponseError(response, 'Avatar import failed');
   }
   return response.json();
 }
@@ -87,13 +100,13 @@ export async function request<T>(path: string, init: RequestInit = {}): Promise<
     headers: { 'Content-Type': 'application/json', ...init.headers },
   });
   if (!response.ok) {
-    throw await responseError(response, 'Request failed');
+    throw await apiResponseError(response, 'Request failed');
   }
   if (response.status === 204) return undefined as T;
   return response.json();
 }
 export const auth = {
-  me: (init: Pick<RequestInit, 'signal'> = {}) => request<User>('/auth/me', init),
+  me: (init?: RequestInit) => request<User>('/auth/me', init),
   register: (body: { name: string; email: string; password: string }) => request<User>('/auth/register', { method: 'POST', body: JSON.stringify(body) }),
   login: (body: { email: string; password: string }) => request<User>('/auth/login', { method: 'POST', body: JSON.stringify(body) }),
   logout: () => request('/auth/logout', { method: 'POST', body: '{}' }),
@@ -107,22 +120,7 @@ export const echoes = {
   update: (id: string, body: EchoInput) => request<Echo>(`/echoes/${id}`, { method: 'PATCH', body: JSON.stringify(body) }),
   remove: (id: string) => request<void>(`/echoes/${id}`, { method: 'DELETE', body: '{}' }),
   public: (handle: string) => request<PublicEcho>(`/public/${encodeURIComponent(handle)}`),
-  chat: (
-    path: string,
-    message: string,
-    history: Message[],
-    signal?: AbortSignal,
-    engine: 'default' | 'local' = 'default',
-  ) => request<{ reply: string; demo: boolean; sources?: Array<{id:string;title:string}> }>(path, {
-    method: 'POST',
-    body: JSON.stringify({ message, history, engine }),
-    signal,
-  }),
-  setLocalAvatar: (id: string, local_avatar_id: Echo['local_avatar_id']) =>
-    request<Echo>(`/echoes/${encodeURIComponent(id)}`, {
-      method: 'PATCH',
-      body: JSON.stringify({ local_avatar_id }),
-    }),
+  chat: (path: string, message: string, history: Message[], signal?: AbortSignal) => request<{ reply: string; demo: boolean; sources?: Array<{id:string;title:string}> }>(path, { method: 'POST', body: JSON.stringify({ message, history }), signal }),
   history: (id: string) => request<Array<{id:string;user_message:string;assistant_message:string;created_at:string}>>(`/echoes/${encodeURIComponent(id)}/chat/history`),
   clearHistory: (id: string) => request<void>(`/echoes/${encodeURIComponent(id)}/chat/history`, { method: 'DELETE', body: '{}' }),
 };
@@ -143,7 +141,7 @@ export const world = {
   dialogue: (id:string) => request<any>(`/world/agent-introductions/${id}/dialogue`, {method:'POST',body:'{}'}),
   run: (id:string) => request<any>(`/world/agent-introductions/${id}/run`, {method:'POST',body:'{}'}),
 };
-export type UploadedDocument = {
+export type UploadedKnowledgeDocument = {
   id: string;
   filename: string;
   visibility: 'private' | 'public';
@@ -154,8 +152,8 @@ export type UploadedDocument = {
 };
 
 export const documents = {
-  list: (echoId: string) => request<UploadedDocument[]>(`/studio/${encodeURIComponent(echoId)}/uploaded-documents`),
-  upload: async (echoId: string, file: File, visibility: 'private' | 'public'): Promise<UploadedDocument> => {
+  list: (echoId: string) => request<UploadedKnowledgeDocument[]>(`/studio/${encodeURIComponent(echoId)}/uploaded-documents`),
+  upload: async (echoId: string, file: File, visibility: 'private' | 'public'): Promise<UploadedKnowledgeDocument> => {
     const form = new FormData();
     form.append('file', file);
     form.append('visibility', visibility);
@@ -163,12 +161,12 @@ export const documents = {
       method: 'POST', credentials: 'include', body: form,
     });
     if (!response.ok) {
-      throw await responseError(response, 'Upload failed');
+      throw await apiResponseError(response, 'Upload failed');
     }
     return response.json();
   },
   setVisibility: (echoId: string, documentId: string, visibility: 'private' | 'public') =>
-    request<UploadedDocument>(`/studio/${encodeURIComponent(echoId)}/uploaded-documents/${encodeURIComponent(documentId)}`, {
+    request<UploadedKnowledgeDocument>(`/studio/${encodeURIComponent(echoId)}/uploaded-documents/${encodeURIComponent(documentId)}`, {
       method: 'PATCH', body: JSON.stringify({ visibility }),
     }),
   remove: (echoId: string, documentId: string) =>
@@ -188,7 +186,7 @@ export async function importKnowledgeDocument(
     method: 'POST', credentials: 'include', body,
   });
   if (!response.ok) {
-    throw await responseError(response, 'Import failed');
+    throw await apiResponseError(response, 'Import failed');
   }
   return response.json();
 }
@@ -325,7 +323,7 @@ async function uploadForm<T>(path: string, form: FormData): Promise<T> {
     body: form,
   });
   if (!response.ok) {
-    throw await responseError(response, 'Upload failed');
+    throw await apiResponseError(response, 'Upload failed');
   }
   return response.json();
 }

@@ -1,32 +1,21 @@
-# ECHO — Studio + World (integrated development release)
+# ECHO — Personal AI
 
-ECHO is a Next.js Pages Router + FastAPI + PostgreSQL application combining a **personal AI representative studio** and a **consent-based social foundation**.
+ECHO is a Next.js Pages Router + FastAPI + PostgreSQL application for private AI conversations grounded in knowledge the account owner controls.
 
-## Visual identity
+## Active experience
 
-The Studio, ECHO World, avatar preview, and public landing page share a cinematic visual system: near-black `#050507`, secondary `#0D0B14`, surface `#151020`, electric magenta `#F000D4`, royal purple `#7928FF`, electric blue `#2563EB`, and white/lavender text. Space Grotesk is used for display typography and Geist for interface text.
+- Email/password accounts with HTTP-only cookie sessions.
+- A focused workspace for private chat, ECHO Brain, and representative settings.
+- Owner-managed memories and document knowledge with explicit private/public visibility.
+- Saved owner chat history with knowledge references shown for responses.
+- A personal identity and personality that are independent of avatar providers.
+- Docker Compose, PostgreSQL migrations, and automated backend/frontend checks.
 
-The original fibre-optic line artwork lives at `frontend/public/echo-fiber-trails.svg`; portrait photography is served by [Unsplash under its license](https://unsplash.com/license). ECHO profiles without their own portrait use a name-derived monogram rather than a fabricated human likeness or glowing orb.
-
-## What actually works
-
-- Email/password accounts, Argon2 hashes, HTTP-only cookie sessions, logout
-- ECHO identity creator, customization, public profiles, and three original stylized browser-3D starter avatars with per-ECHO saved selection
-- HeyGen LiveAvatar API authentication/status checks, dynamic public/account avatar catalogue, six configured avatar slots, saved per-user selection, and FULL/LITE session creation
-- Official `@heygen/liveavatar-web-sdk` FULL-mode video/session client; LITE video room and provider WebSocket audio path with 24 kHz mono PCM conversion and documented chunk buffering
-- Explicit per-session consent before sending an ECHO persona/public knowledge to a reusable LiveAvatar context; private knowledge requires a separate opt-in and consent scope is persisted
-- Optional consent-gated Avatar SDK Cloud API integration for generating and loading a user's rigged GLB avatar; independent from LiveAvatar credentials
-- Private and public chat; an explicit local-only conversation mode uses the configured OpenAI-compatible local endpoint (`AI_LOCAL_FALLBACK_URL`) without contacting the external `AI_API_KEY` provider
-- Owner-managed memories with private/public visibility, deletion, and AI chat context
-- Local Kokoro neural speech synthesis and optional offline voice input using Vosk; typed questions remain available
-- World discovery, community creation/joining, text posts, connection requests, consent-based AI introductions
-- Intro transcript templates (not independent autonomous agents)
-- Free-plan chat usage counter and a billing overview (NO live payment collection)
-- PostgreSQL Alembic migrations, Docker Compose, starter tests
+Avatar, meeting, and ECHO World implementations, provider configuration, and database records are retained. Their old `/avatar-lab`, `/meeting`, and `/world` entry points are hidden or redirect away from the active assistant experience; they are not required for ECHO chat and should not be treated as part of the current UI.
 
 ## Not yet implemented
 
-Room camera capture and peer-to-peer video controls are implemented, but end-to-end video has not been verified with two devices in this environment. LiveAvatar photo-avatar creation is currently an Alpha image API, not video/webcam-recording upload. Tavus face/voice training is available only through the provider's public-HTTPS-media URL APIs and has not been live-tested here. A native OS virtual camera, autonomous Google Meet/Zoom/Teams attendance, ECHO World distribution of personal models, autonomous agent negotiations, push notifications, moderation queues, payment processing, GDPR-grade data export/deletion workflows, production monitoring, and production security audit are not claimed as finished.
+Tasks, a separate file workspace, external integrations, autonomous actions, payment processing, account export/deletion workflows, production monitoring, and a production security audit are not claimed as finished. Do not deploy this development release for public paid usage.
 
 ## Quick start (Ubuntu, Docker)
 
@@ -48,6 +37,8 @@ To inspect logs: `docker compose logs -f backend`.
 
 To let users on your tailnet access ECHO over private HTTPS, follow the
 [Tailscale setup](docs/TAILSCALE.md).
+
+`FRONTEND_URL` is the primary browser origin. Add any additional frontend origins as a comma-separated list in `FRONTEND_ORIGINS` (for example, the HTTPS Tailscale hostname); do not include paths. Docker Compose passes both settings to the API. Cookie-authenticated write requests require an allowlisted `Origin`, and the room WebSocket checks its origin separately.
 
 ### ECHO World meeting rooms
 
@@ -101,7 +92,9 @@ source control. `FRONTEND_URL` must be the exact HTTPS URL users open so reset
 links return to the correct app. Reset tokens are single-use, expire after 30
 minutes, and are stored only as hashes.
 
-## LiveAvatar provider setup and verified scope
+## Preserved legacy avatar/provider implementation
+
+The following implementation and configuration are retained for future reactivation; avatar and meeting routes are not part of the active ECHO 2.0 navigation. Keep existing provider secrets and records intact. Re-enabling a provider UI requires a separate review of consent, billing, and end-to-end behavior.
 
 ECHO Local 3D is the default Studio engine. HeyGen LiveAvatar remains an optional premium provider, with the official SDK installed for the Next.js Pages Router client; its API key remains exclusively in the FastAPI backend. Existing six-slot settings are `LIVEAVATAR_AVATAR_1_ID` through `_6_ID`, with matching `_VOICE_ID` and `_MODEL` variables. They are passed through Docker Compose and are not exposed by provider status responses.
 
@@ -146,25 +139,23 @@ The backend Docker entrypoint runs `alembic upgrade head` (see backend/Dockerfil
 
 ## Safety and privacy boundaries
 
-Only explicitly public memories are included in public chat. Private chat requires ownership. AI identity disclosure is shown in UI. Introductions require recipient approval and share public taglines only. Tavus offers consent-gated custom voice training from a publicly hosted audio URL, but it has not been live-tested here and is not represented as the user's original voice passthrough. This is a **development build**: before deployment, add strong CSRF protection, durable rate limiting, email verification, password resets, moderation/reporting, secure secret storage, backup/restore, and operational monitoring. Do not deploy it as-is for public paid usage.
+Only explicitly public memories are included in public chat. Private chat requires ownership. AI identity disclosure is shown in UI. Introductions require recipient approval and share public taglines only. Tavus offers consent-gated custom voice training from a publicly hosted audio URL, but it has not been live-tested here and is not represented as the user's original voice passthrough. This is a **development build**: before public paid use, complete a formal security review, verify CSRF protections across all browser write paths, and implement production-grade secret management, account export/deletion, moderation/reporting, backup/restore, and operational monitoring. Do not deploy it as-is for public paid usage.
 
 ## Development
 
-Frontend: `cd frontend && npm install && npm run dev`
+Frontend: `cd frontend && npm ci && npm run dev`
 
 Backend: `cd backend && python3 -m venv .venv && source .venv/bin/activate && pip install -r requirements.txt && uvicorn app.main:app --reload` (requires local Postgres and backend environment variables).
 
-Tests: `cd backend && pytest -q`.
+Backend tests: `cd backend && JWT_SECRET_KEY=ci-test-secret pytest -q`
+
+Frontend tests/build: `cd frontend && npm test && npm run build`
+
+For mocked browser workflows, run `cd frontend && npx playwright install chromium && npm run test:e2e`. Provider calls and physical media remain unmocked acceptance checks.
 
 ## Project roadmap
 
-1. Identity and permission hardening, data export/deletion
-2. Verify Avatar SDK Cloud API generation, consent, deletion, and model delivery end-to-end
-3. Map generated visemes to facial blendshapes and share authorized avatar models in ECHO World
-4. Agent protocols with scoped grants, audit logs and revocation
-5. Social moderation and privacy controls
-6. Payment provider integration and verified webhooks
-7. Scale testing, observability, accessibility, production readiness
+The current 11-phase plan, audit findings, and acceptance checks are maintained in the [implementation tracker](docs/IMPLEMENTATION_TRACKER.md).
 
 
 ## Immersive additions

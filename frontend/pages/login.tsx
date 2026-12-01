@@ -29,16 +29,16 @@ export default function Login() {
   }
 
   return <Layout>
-    <Head><title>Sign in | ECHO</title><meta name="description" content="Sign in to manage your ECHO digital presence." /></Head>
+    <Head><title>Sign in | ECHO</title><meta name="description" content="Sign in to chat with your ECHO and manage its knowledge." /></Head>
     <main className="echo-auth">
       <section className="echo-auth-intro">
-        <span className="new-section-caption">YOUR PRESENCE STARTS HERE</span>
+        <span className="new-section-caption">YOUR PERSONAL AI STARTS HERE</span>
         <h1>Welcome<br /><span>back to ECHO.</span></h1>
-        <p>Return to your digital identities, conversations and communities—all in one place.</p>
+        <p>Return to your private conversations, owner-controlled knowledge, and ECHO identity settings.</p>
         <div className="echo-auth-points" aria-label="ECHO benefits">
           <span><i aria-hidden="true">✓</i> Control what your ECHO knows and shares</span>
-          <span><i aria-hidden="true">✓</i> Explore your avatar and voice settings</span>
-          <span><i aria-hidden="true">✓</i> Find new connections in ECHO World</span>
+          <span><i aria-hidden="true">✓</i> Continue private, saved conversations</span>
+          <span><i aria-hidden="true">✓</i> Manage your identity and privacy</span>
         </div>
       </section>
       <form className="echo-auth-form" onSubmit={submit} aria-label="Sign in">

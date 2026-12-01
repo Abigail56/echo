@@ -2,6 +2,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 from app.core.config import allowed_frontend_origins, settings
+from app.core.origins import configured_frontend_origins
 from app.api.routes import router
 from app.api.world import router as world_router
 from app.api.immersive import router as immersive_router
@@ -10,14 +11,18 @@ from app.api.live_avatar import router as live_avatar_router
 from app.api.documents import router as document_router
 
 app = FastAPI(title="ECHO API", version="0.1.0")
-app.add_middleware(CORSMiddleware, allow_origins=sorted(allowed_frontend_origins()), allow_credentials=True,
+frontend_origins = tuple(dict.fromkeys((
+    *configured_frontend_origins(settings().FRONTEND_URL, settings().FRONTEND_ORIGINS),
+    *sorted(allowed_frontend_origins()),
+)))
+app.add_middleware(CORSMiddleware, allow_origins=list(frontend_origins), allow_credentials=True,
     allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"], allow_headers=["Content-Type"])
 
 @app.middleware("http")
 async def guard_writes(request: Request, call_next):
     if request.method in {"POST", "PATCH", "PUT", "DELETE"}:
         origin = request.headers.get("origin")
-        if origin and origin.rstrip("/") not in allowed_frontend_origins():
+        if origin not in frontend_origins and (origin is not None or request.cookies.get("echo_session")):
             return JSONResponse(status_code=403, content={"detail": "Origin not allowed"})
         content_type = request.headers.get("content-type", "").split(";")[0].strip()
         is_avatar_model_import = (

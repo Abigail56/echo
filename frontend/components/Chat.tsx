@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import Voice from './Voice';
 import { echoes } from '../lib/api';
 import type { Message } from '../types';
@@ -15,7 +15,7 @@ function toMessages(turns: HistoryTurn[]): ChatDisplayMessage[] {
 }
 
 /** Owner-only chat uses database history; public conversations remain ephemeral. */
-export default function Chat({ path, name, echoId }: { path: string; name: string; echoId?: string }) {
+export default function Chat({ path, name, echoId, initialDraft = '' }: { path: string; name: string; echoId?: string; initialDraft?: string }) {
   const [messages, setMessages] = useState<ChatDisplayMessage[]>([]);
   const [draft, setDraft] = useState('');
   const [busy, setBusy] = useState(false);
@@ -23,6 +23,7 @@ export default function Chat({ path, name, echoId }: { path: string; name: strin
   const [clearing, setClearing] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const initialDraftApplied = useRef(false);
 
   useEffect(() => {
     if (!echoId) { setMessages([]); setLoading(false); return; }
@@ -37,6 +38,12 @@ export default function Chat({ path, name, echoId }: { path: string; name: strin
     });
     return () => { mounted = false; };
   }, [echoId]);
+
+  useEffect(() => {
+    if (!initialDraft || initialDraftApplied.current) return;
+    setDraft(initialDraft);
+    initialDraftApplied.current = true;
+  }, [initialDraft]);
 
   async function send(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();

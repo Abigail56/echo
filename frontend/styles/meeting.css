@@ -1,7 +1,10 @@
 .meeting-page { max-width: 1330px; }
+.live-studio-heading { align-items: end; }
+.live-studio-heading h1 { margin: 8px 0 0; font-size: clamp(2rem, 4vw, 3.2rem); }
+.studio-privacy-note { margin: 16px 0 30px; }
 .meeting-page .page-head { align-items: flex-start; }
 .meeting-page .page-head h1 { margin-top: 16px; }
-.meeting-grid { display: grid; grid-template-columns: minmax(0, 1fr) 310px; gap: 16px; align-items: start; }
+.meeting-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; align-items: start; }
 .meeting-preview { min-width: 0; padding: 18px; background: #0c0a10; border: 1px solid var(--border); }
 .meeting-preview-head { min-height: 31px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 12px; }
 .meeting-video {
@@ -21,25 +24,59 @@
 .meeting-actions label { min-width: 0; display: flex; flex-direction: column; gap: 7px; color: var(--muted); font-size: .7rem; }
 .meeting-actions select { width: 100%; min-width: 0; min-height: 42px; padding: 9px 10px; color: var(--text); background: #09070e; border: 1px solid var(--border-strong); border-radius: 2px; }
 .meeting-actions .button { width: 100%; }
-.meeting-mic-test { display: grid; grid-template-columns: minmax(150px, 210px) minmax(0, 1fr); align-items: center; gap: 10px; margin-top: 10px; }
-.meeting-mic-test progress { width: 100%; accent-color: var(--purple); }
-.meeting-mic-test span { color: var(--muted); font-size: .72rem; line-height: 1.5; }
 .media-issues { margin-top: 12px; padding: 10px 12px; color: var(--warning); border: 1px solid #e7bd7244; background: #e7bd7209; font-size: .72rem; }
 .media-issues p { margin: 4px 0; line-height: 1.5; }
+.diagnostics { padding: 18px; background: #0c0a10; border: 1px solid var(--border); }
+.diagnostics h2 { margin: 0 0 13px; font-size: 1.05rem; }
+.diagnostic-list { display: grid; gap: 3px; }
+.diagnostic { display: grid; grid-template-columns: 9px 1fr; gap: 9px; align-items: start; padding: 9px 0; border-bottom: 1px solid var(--border); }
+.diagnostic:last-child { border-bottom: 0; }
+.diagnostic-dot { width: 7px; height: 7px; margin-top: 4px; background: var(--warning); border-radius: 50%; }
+.diagnostic-dot.ready { background: var(--success); }
+.diagnostic-dot.unavailable { background: var(--danger); }
+.diagnostic div { display: grid; gap: 4px; }
+.diagnostic strong { font-size: .72rem; }
+.diagnostic div span { color: var(--muted); font-size: .67rem; line-height: 1.45; }
 .meeting-sidebar-note { margin-top: 12px; padding: 14px; color: var(--muted); background: #7928ff0d; border-left: 2px solid var(--purple); font-size: .72rem; line-height: 1.6; }
 .meeting-sidebar-note strong { display: block; margin-bottom: 5px; color: var(--text); font-size: .74rem; }
 .meeting-avatar-title { display: flex; justify-content: space-between; gap: 10px; margin: 8px 0 0; color: var(--muted); font-size: .7rem; }
+.studio-primary-controls { margin-top: 16px; }
+.studio-advanced-settings { margin-top: 14px; padding: 11px 12px; border: 1px solid var(--border); background: #09070e; }
+.studio-advanced-settings > summary { color: var(--muted); cursor: pointer; font-size: .75rem; }
+.studio-advanced-settings[open] > summary { margin-bottom: 12px; color: var(--text); }
+.studio-advanced-settings .meeting-actions { align-items: flex-start; }
+.studio-advanced-settings .avatar-option-panel { grid-column: 1 / -1; }
+.echo-conversation { display: grid; gap: 12px; margin-top: 16px; padding: 16px; border: 1px solid var(--border-strong); background: #100d18; }
+.echo-conversation-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
+.echo-conversation-header h3 { margin: 0 0 5px; font-size: .95rem; }
+.echo-conversation-header p { margin: 0; color: var(--muted); font-size: .7rem; line-height: 1.5; }
+.echo-conversation-header label { min-width: 180px; display: grid; gap: 6px; color: var(--muted); font-size: .7rem; }
+.echo-conversation-header select { width: 100%; min-height: 38px; padding: 8px; color: var(--text); background: #09070e; border: 1px solid var(--border-strong); }
+.echo-transcript { display: grid; gap: 10px; max-height: 300px; overflow: auto; padding: 12px; border: 1px solid var(--border); background: #09070e; }
+.echo-transcript > p { margin: 0; font-size: .75rem; }
+.echo-turn { max-width: 88%; padding: 9px 11px; border: 1px solid var(--border); background: #ffffff08; }
+.echo-turn.user { justify-self: end; border-color: #9d7bff55; }
+.echo-turn strong { font-size: .7rem; }
+.echo-turn p { margin: 5px 0 0; color: var(--text); font-size: .78rem; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
+.echo-turn small { display: block; margin-top: 7px; color: var(--muted); font-size: .64rem; }
+.echo-composer { display: grid; gap: 9px; }
+.echo-composer textarea { width: 100%; min-height: 70px; resize: vertical; padding: 10px 12px; color: var(--text); background: #09070e; border: 1px solid var(--border-strong); font: inherit; font-size: .78rem; }
+.echo-composer-actions { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.echo-composer-actions > div { display: flex; flex-wrap: wrap; gap: 8px; }
+.echo-conversation audio { display: none; }
+.visually-hidden { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
 
 @media (max-width: 1000px) {
   .meeting-grid { grid-template-columns: 1fr; }
-  .meeting-grid > aside { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
-  .meeting-grid > aside .meeting-sidebar-note { margin-top: 0; }
 }
 @media (max-width: 620px) {
-  .meeting-actions, .meeting-grid > aside { grid-template-columns: 1fr; }
-  .meeting-mic-test { grid-template-columns: 1fr; }
+  .meeting-actions { grid-template-columns: 1fr; }
   .meeting-preview { padding: 11px; }
   .meeting-empty { min-height: 145px; margin-top: -35%; }
+  .echo-conversation-header { flex-direction: column; }
+  .echo-conversation-header label { width: 100%; }
+  .echo-composer-actions { align-items: stretch; flex-direction: column; }
+  .echo-composer-actions > button { width: 100%; }
 }
 @media (prefers-reduced-motion: reduce) {
   .meeting-grid *, .meeting-grid *::before, .meeting-grid *::after { animation: none !important; transition: none !important; }

@@ -1,4 +1,19 @@
-# Feature acceptance status
+# ECHO 2.0 feature acceptance status
+
+## Active personal assistant
+
+| Capability | Status |
+|---|---|
+| User accounts and ECHO profiles | Retained |
+| Private owner chat and saved conversation history | Active |
+| Owner-controlled memories and visibility | Active in ECHO Brain |
+| Knowledge-document management | Preserved and reachable from ECHO Brain |
+| Simplified navigation and dashboard | Active |
+| Tasks, file workspace, external integrations, and autonomous actions | Not implemented |
+
+Avatar, meeting, and ECHO World UI are not active in this release. Their provider configuration, backend integrations, migrations, and existing records are retained; legacy entry points redirect away from the assistant experience.
+
+## Preserved legacy implementation
 
 | Capability | Status |
 |---|---|
@@ -16,7 +31,7 @@
 | ECHO World voice | Direct WebRTC mesh for authorized immersive room participants; no TURN relay or spatial audio |
 | Subscription charging | Not implemented |
 
-## Avatar voice and LiveAvatar controls
+### Avatar voice and LiveAvatar controls
 
 - **Video avatars:** The FastAPI backend keeps `LIVEAVATAR_API_KEY` private, validates provider authentication, retrieves public/account avatars and creates user-scoped sessions. The Next.js Pages Router uses the official `@heygen/liveavatar-web-sdk` for FULL and LiveKit/WebSocket media for LITE. Users can preview provider media, select/save avatars, and switch between available avatars. Provider authentication is not proof of a real session stream; live video delivery requires a successful external provider session and has not been asserted unless actually observed.
 - **Configured library:** All six `LIVEAVATAR_AVATAR_n_ID`, `_VOICE_ID`, and `_MODEL` settings are associated by slot and passed to the backend. Unsupported managed LLM models are rejected. `LIVEAVATAR_DEFAULT_AVATAR_ID` remains only the fallback when the user has not selected an avatar. The Wayne sandbox avatar is the only supported avatar while `LIVEAVATAR_SANDBOX=true`; configured avatars require a deliberate switch to production mode and consume provider credits.

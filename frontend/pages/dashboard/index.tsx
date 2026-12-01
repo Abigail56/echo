@@ -1,157 +1,138 @@
-import { useEffect, useState } from 'react';
+import { FormEvent, useEffect, useState } from 'react';
+import Head from 'next/head';
 import Link from 'next/link';
 import { useRouter } from 'next/router';
-import Layout from '../../components/Layout';
 import Avatar from '../../components/Avatar';
-import { auth, echoes } from '../../lib/api';
+import Layout from '../../components/Layout';
+import { auth, CHAT_INITIAL_DRAFT_KEY, echoes, isUnauthorizedError } from '../../lib/api';
 import type { Echo, User } from '../../types';
-
-const tools = [
-  {
-    number: '01',
-    label: 'Avatar Studio',
-    description: 'Set up your appearance, choose a provider and test live presence.',
-    href: '/avatar-lab',
-    action: 'Open avatar studio',
-    icon: '◉',
-  },
-  {
-    number: '02',
-    label: 'Live Presence',
-    description: 'Check your microphone, consent controls and supported video avatar sessions.',
-    href: '/meeting',
-    action: 'Prepare a session',
-    icon: '↗',
-  },
-  {
-    number: '03',
-    label: 'ECHO World',
-    description: 'Discover public ECHOs, communities and introductions.',
-    href: '/world',
-    action: 'Explore the world',
-    icon: '◎',
-  },
-  {
-    number: '04',
-    label: 'Live Rooms',
-    description: 'Join a room to exchange messages and use supported browser voice tools.',
-    href: '/world/rooms',
-    action: 'View rooms',
-    icon: '⌁',
-  },
-];
 
 export default function Dashboard() {
   const router = useRouter();
   const [user, setUser] = useState<User | null>(null);
   const [items, setItems] = useState<Echo[]>([]);
+  const [selectedId, setSelectedId] = useState('');
+  const [draft, setDraft] = useState('');
   const [loading, setLoading] = useState(true);
+  const [sending, setSending] = useState(false);
   const [error, setError] = useState('');
 
   useEffect(() => {
-    let mounted = true;
+    let active = true;
     async function load() {
       try {
         const account = await auth.me();
-        if (!mounted) return;
+        if (!active) return;
         setUser(account);
-      } catch {
-        if (mounted) void router.replace('/login');
+      } catch (cause) {
+        if (!active) return;
+        if (isUnauthorizedError(cause)) {
+          void router.replace('/login');
+        } else {
+          setError(cause instanceof Error ? cause.message : 'Could not load your account.');
+        }
+        setLoading(false);
         return;
       }
 
       try {
         const owned = await echoes.list();
-        if (mounted) setItems(owned);
+        if (!active) return;
+        setItems(owned);
+        setSelectedId(owned[0]?.id || '');
       } catch (cause) {
-        if (mounted) setError(cause instanceof Error ? cause.message : 'Could not load your ECHOs.');
+        if (active) setError(cause instanceof Error ? cause.message : 'Could not load your ECHOs.');
       } finally {
-        if (mounted) setLoading(false);
+        if (active) setLoading(false);
       }
     }
     void load();
-    return () => { mounted = false; };
+    return () => { active = false; };
   }, [router]);
 
-  const publicCount = items.filter(item => item.is_public).length;
-  const privateCount = items.length - publicCount;
+  async function ask(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const message = draft.trim();
+    if (!selectedId || !message || sending) return;
+    setSending(true);
+    setError('');
+    try {
+      sessionStorage.setItem(CHAT_INITIAL_DRAFT_KEY, message);
+    } catch (cause) {
+      setError(cause instanceof Error ? `This browser could not prepare the chat: ${cause.message}` : 'This browser could not prepare the chat.');
+      setSending(false);
+      return;
+    }
+    try {
+      await router.push({ pathname: '/chat', query: { echoId: selectedId } });
+    } catch (cause) {
+      sessionStorage.removeItem(CHAT_INITIAL_DRAFT_KEY);
+      setError(cause instanceof Error ? cause.message : 'Could not open your conversation.');
+      setSending(false);
+    }
+  }
 
   return <Layout loggedIn>
-    <main className="container command-page">
-      <section className="command-intro">
-        <div className="command-intro-copy">
-          <span className="command-kicker"><span className="signal-dot" /> YOUR WORKSPACE · ECHO STUDIO</span>
-          <h1>Make your presence <em>matter.</em></h1>
-          <p>{user ? `Welcome back, ${user.name.split(' ')[0]}. ` : ''}Build your digital representative, choose what it can share, and connect with people across ECHO World.</p>
-          <div className="command-actions">
-            <Link className="button" href="/creator">Create an ECHO <span aria-hidden="true">↗</span></Link>
-            <Link className="button button-outline" href="/avatar-lab">Open Avatar Studio <span aria-hidden="true">→</span></Link>
+    <Head><title>Home | ECHO</title><meta name="description" content="Your private personal AI workspace." /></Head>
+    <main className="container">
+      <header className="page-head">
+        <div>
+          <div className="eyebrow">YOUR PRIVATE WORKSPACE</div>
+          <h1>{user ? `Welcome back, ${user.name.split(' ')[0]}.` : 'Your ECHO'}</h1>
+          <p className="muted">A personal AI that works from the identity and knowledge you choose to share with it.</p>
+        </div>
+        <Link className="button button-outline" href="/creator">Create representative</Link>
+      </header>
+
+      {error ? <p className="error" role="alert">{error}</p> : null}
+      {loading ? <p className="muted" role="status">Loading your workspace…</p> : null}
+      {!loading && items.length === 0 ? <section className="card empty-state">
+        <h2>Start with your ECHO</h2>
+        <p>Create a representative to define its identity, personality, and what it knows about you.</p>
+        <Link className="button" href="/creator">Create your first ECHO</Link>
+      </section> : null}
+
+      {!loading && items.length > 0 ? <>
+        <section className="card section-space" aria-labelledby="ask-echo-title">
+          <div className="page-head">
+            <div><div className="eyebrow">PRIVATE CONVERSATION</div><h2 id="ask-echo-title">Ask your ECHO</h2></div>
+            <Link href="/chat" className="text-link">Open chat history ↗</Link>
           </div>
-        </div>
-        <div className="command-orbit" aria-hidden="true">
-          <span className="command-orbit-ring command-orbit-ring-one" />
-          <span className="command-orbit-ring command-orbit-ring-two" />
-          <span className="command-orbit-core">E</span>
-          <span className="command-orbit-label">YOUR PRESENCE, YOUR RULES</span>
-        </div>
-      </section>
+          <form className="form" onSubmit={event => void ask(event)}>
+            <label htmlFor="dashboard-echo-select">Choose an ECHO
+              <select id="dashboard-echo-select" value={selectedId} onChange={event => setSelectedId(event.target.value)}>
+                {items.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
+              </select>
+            </label>
+            <label htmlFor="dashboard-echo-question">What would you like to ask?
+              <textarea id="dashboard-echo-question" value={draft} onChange={event => setDraft(event.target.value)} maxLength={2000} rows={3} placeholder="Ask a question or think something through…" />
+            </label>
+            <div className="memory-v8-actions">
+              <span className="muted smallprint">Your question opens in chat for review before you send it.</span>
+              <button className="button" type="submit" disabled={!selectedId || !draft.trim() || sending}>{sending ? 'Opening chat…' : 'Continue in chat ↗'}</button>
+            </div>
+          </form>
+        </section>
 
-      <section aria-label="Identity overview" className="command-stats">
-        <div><span>Total identities</span><strong>{loading ? '—' : items.length}</strong><small>Your ECHOs</small></div>
-        <div><span>Public identities</span><strong>{loading ? '—' : publicCount}</strong><small>Visible in ECHO World</small></div>
-        <div><span>Private identities</span><strong>{loading ? '—' : privateCount}</strong><small>Visible only to you</small></div>
-      </section>
-
-      <div className="command-section-title">
-        <div><div className="section-kicker">YOUR DIGITAL IDENTITIES</div><h2>Your ECHOs</h2></div>
-        <Link href="/creator" className="text-link">New identity <span aria-hidden="true">↗</span></Link>
-      </div>
-
-      {error && <p className="error" role="alert">{error}</p>}
-      {loading ? (
-        <div className="command-loading" role="status" aria-live="polite">
-          <span className="command-loading-dot" /> Loading your workspace…
-        </div>
-      ) : items.length === 0 ? (
-        <section className="command-empty">
-          <div className="command-empty-art" aria-hidden="true">E<span>+</span></div>
-          <div><span className="section-kicker">START HERE</span><h3>Give your ideas a presence.</h3>
-            <p>There are no ECHOs in your workspace yet. Create a digital representative and decide what it knows and shares.</p>
-            <Link className="button" href="/creator">Create your first ECHO <span aria-hidden="true">↗</span></Link>
+        <section className="section-space" aria-labelledby="representatives-heading">
+          <header className="page-head">
+            <div><div className="eyebrow">YOUR REPRESENTATIVES</div><h2 id="representatives-heading">Your ECHOs</h2></div>
+            <Link className="text-link" href="/brain">Manage ECHO Brain ↗</Link>
+          </header>
+          <div className="echo-grid">
+            {items.map(item => <article key={item.id} className="card echo-card">
+              <div className="form-preview"><Avatar name={item.name} color={item.avatar_color} style={item.avatar_style} size="small" />
+                <div><h3>{item.name}</h3><span className={`badge ${item.is_public ? 'badge-public' : 'badge-private'}`}>{item.is_public ? 'Public profile' : 'Private'}</span></div>
+              </div>
+              <p>{item.tagline || 'Your personal AI representative'}</p>
+              <div className="memory-v8-actions">
+                <Link className="button button-outline small" href={`/dashboard/${item.id}`}>Manage identity</Link>
+                <Link className="text-link" href={`/chat?echoId=${encodeURIComponent(item.id)}`}>Chat ↗</Link>
+              </div>
+            </article>)}
           </div>
         </section>
-      ) : (
-        <div className="echo-grid command-identity-grid">
-          {items.map((item) => <Link key={item.id} className="card echo-card command-identity" href={`/dashboard/${item.id}`}>
-            <div className="echo-card-top">
-              <Avatar name={item.name} color={item.avatar_color} style={item.avatar_style} size="small" />
-              <span className={`badge ${item.is_public ? 'badge-public' : 'badge-private'}`}>{item.is_public ? 'PUBLIC' : 'PRIVATE'}</span>
-            </div>
-            <h3>{item.name}</h3>
-            <p>{item.tagline || 'Your digital representative'}</p>
-            <span className="card-arrow">Manage identity <span aria-hidden="true">↗</span></span>
-          </Link>)}
-        </div>
-      )}
-
-      <div className="command-section-title command-tools-title">
-        <div><div className="section-kicker">EXPLORE THE PLATFORM</div><h2>Your creative toolkit</h2></div>
-        <p>Everything you need to shape, express and connect.</p>
-      </div>
-      <div className="command-tool-grid">
-        {tools.map(tool => <Link href={tool.href} key={tool.number} className="command-tool">
-          <div className="command-tool-top"><span>{tool.number} / ECHO</span><span className="command-tool-icon" aria-hidden="true">{tool.icon}</span></div>
-          <div><h3>{tool.label}</h3><p>{tool.description}</p></div>
-          <span className="command-tool-action">{tool.action} <span aria-hidden="true">↗</span></span>
-        </Link>)}
-      </div>
-
-      <section className="command-trust">
-        <div><span className="section-kicker">BUILT AROUND YOUR CHOICES</span><h2>Human-led by design.</h2>
-          <p>Your knowledge, identity and introductions are yours to control. Live avatar sessions and third-party integrations depend on provider availability and consent.</p>
-        </div>
-        <Link className="button button-outline" href="/billing">Account &amp; usage <span aria-hidden="true">↗</span></Link>
-      </section>
+      </> : null}
     </main>
   </Layout>;
 }
