@@ -54,7 +54,21 @@ class Memory(SQLModel, table=True):
     title: str = Field(max_length=120)
     content: str = Field(max_length=5000)
     visibility: str = Field(default="private", max_length=12)
+    category: str = Field(default="general", max_length=20)
     created_at: datetime = Field(default_factory=now)
+
+
+class Task(SQLModel, table=True):
+    id: UUID = Field(default_factory=uuid4, primary_key=True)
+    owner_id: UUID = Field(foreign_key="user.id", index=True)
+    title: str = Field(max_length=160)
+    description: str = Field(default="", max_length=2000)
+    due_at: datetime | None = None
+    priority: str = Field(default="normal", max_length=12)
+    completed: bool = Field(default=False)
+    created_at: datetime = Field(default_factory=now)
+    updated_at: datetime = Field(default_factory=now)
+
 
 class UploadedDocument(SQLModel, table=True):
     """Extracted text only; uploaded source bytes are not retained."""

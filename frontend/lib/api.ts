@@ -113,6 +113,9 @@ export const auth = {
   requestPasswordReset: (email: string) => request<{ message: string }>('/auth/password-reset/request', { method: 'POST', body: JSON.stringify({ email }) }),
   confirmPasswordReset: (body: { token: string; password: string }) => request<{ message: string }>('/auth/password-reset/confirm', { method: 'POST', body: JSON.stringify(body) }),
 };
+export const account = {
+  exportData: () => request<Record<string, unknown>>('/account/export'),
+};
 export const echoes = {
   list: () => request<Echo[]>('/echoes'),
   get: (id: string) => request<Echo>(`/echoes/${id}`),
@@ -149,6 +152,28 @@ export type UploadedKnowledgeDocument = {
   characters: number;
   created_at: string;
   truncated?: boolean;
+};
+
+export type TaskRecord = {
+  id: string;
+  title: string;
+  description: string;
+  due_at: string | null;
+  priority: 'low' | 'normal' | 'high';
+  completed: boolean;
+  created_at: string;
+  updated_at: string;
+};
+
+export type TaskInput = Pick<TaskRecord, 'title' | 'description' | 'due_at' | 'priority'>;
+export type BillingOverview = { plan: string; chat_count: number; chat_limit: number; period: string; billing_enabled: boolean; message: string };
+
+export const tasks = {
+  list: () => request<TaskRecord[]>('/tasks'),
+  create: (body: TaskInput) => request<TaskRecord>('/tasks', { method: 'POST', body: JSON.stringify(body) }),
+  update: (id: string, body: Partial<TaskInput> & { completed?: boolean }) =>
+    request<TaskRecord>(`/tasks/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(body) }),
+  remove: (id: string) => request<void>(`/tasks/${encodeURIComponent(id)}`, { method: 'DELETE', body: '{}' }),
 };
 
 export const documents = {
@@ -204,10 +229,10 @@ export const studio = {
   removeDocument: (echoId:string,documentId:string) =>
     request<void>(`/studio/${echoId}/documents/${documentId}`, {method:'DELETE',body:'{}'}),
   memories: (id:string) => request<any[]>(`/studio/${id}/memories`),
-  addMemory: (id:string, data:{title:string;content:string;visibility:string}) => request<any>(`/studio/${id}/memories`,{method:'POST',body:JSON.stringify(data)}),
-  updateMemory: (id:string,memoryId:string,data:{title?:string;content?:string;visibility?:'private'|'public'}) => request<any>(`/studio/${id}/memories/${memoryId}`,{method:'PATCH',body:JSON.stringify(data)}),
+  addMemory: (id:string, data:{title:string;content:string;visibility:string;category:string}) => request<any>(`/studio/${id}/memories`,{method:'POST',body:JSON.stringify(data)}),
+  updateMemory: (id:string,memoryId:string,data:{title?:string;content?:string;visibility?:'private'|'public';category?:string}) => request<any>(`/studio/${id}/memories/${memoryId}`,{method:'PATCH',body:JSON.stringify(data)}),
   removeMemory: (id:string,memoryId:string) => request<void>(`/studio/${id}/memories/${memoryId}`,{method:'DELETE',body:'{}'}),
-  billing: () => request<any>('/billing/overview'),
+  billing: () => request<BillingOverview>('/billing/overview'),
 };
 
 export type LiveAvatar = {

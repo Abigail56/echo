@@ -17,7 +17,8 @@ const nextConfig = {
 
   async redirects() {
     return [
-      { source: '/avatar-lab', destination: '/chat', permanent: false },
+      { source: '/avatar-lab', destination: '/dashboard', permanent: false },
+      { source: '/meeting', destination: '/dashboard', permanent: false },
       { source: '/world/:path*', destination: '/dashboard', permanent: false },
     ];
   },
