@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
-import { documents, type UploadedKnowledgeDocument } from '../lib/api';
+import { useRouter } from 'next/router';
+import { documents, isUnauthorizedError, type UploadedKnowledgeDocument } from '../lib/api';
 
 const EXTENSIONS = ['.txt', '.md', '.pdf', '.docx'];
 const MAX_BYTES = 2 * 1024 * 1024;
 type Visibility = 'private' | 'public';
 
 export default function DocumentPanel({ echoId }: { echoId: string }) {
+  const router = useRouter();
   const [items, setItems] = useState<UploadedKnowledgeDocument[]>([]);
   const [file, setFile] = useState<File | null>(null);
   const [visibility, setVisibility] = useState<Visibility>('private');
@@ -17,9 +19,12 @@ export default function DocumentPanel({ echoId }: { echoId: string }) {
 
   const refresh = useCallback(async () => {
     try { setItems(await documents.list(echoId)); }
-    catch (cause) { setError(cause instanceof Error ? cause.message : 'Could not load documents.'); }
+    catch (cause) {
+      if (isUnauthorizedError(cause)) void router.replace('/login');
+      else setError(cause instanceof Error ? cause.message : 'Could not load documents.');
+    }
     finally { setLoading(false); }
-  }, [echoId]);
+  }, [echoId, router]);
 
   useEffect(() => { void refresh(); }, [refresh]);
 
@@ -42,7 +47,8 @@ export default function DocumentPanel({ echoId }: { echoId: string }) {
       await refresh();
       setNotice(uploaded.truncated ? 'Document saved. Only its first 30,000 extracted characters were retained.' : 'Document knowledge saved.');
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Upload failed.');
+      if (isUnauthorizedError(cause)) void router.replace('/login');
+      else setError(cause instanceof Error ? cause.message : 'Upload failed.');
     } finally { setBusy(false); }
   }
 
@@ -56,7 +62,10 @@ export default function DocumentPanel({ echoId }: { echoId: string }) {
       await documents.setVisibility(echoId, item.id, next);
       await refresh();
       setNotice('Document visibility updated.');
-    } catch (cause) { setError(cause instanceof Error ? cause.message : 'Could not update visibility.'); }
+    } catch (cause) {
+      if (isUnauthorizedError(cause)) void router.replace('/login');
+      else setError(cause instanceof Error ? cause.message : 'Could not update visibility.');
+    }
     finally { setActiveId(''); }
   }
 
@@ -69,7 +78,10 @@ export default function DocumentPanel({ echoId }: { echoId: string }) {
       await documents.remove(echoId, item.id);
       await refresh();
       setNotice('Document knowledge removed.');
-    } catch (cause) { setError(cause instanceof Error ? cause.message : 'Could not delete document.'); }
+    } catch (cause) {
+      if (isUnauthorizedError(cause)) void router.replace('/login');
+      else setError(cause instanceof Error ? cause.message : 'Could not delete document.');
+    }
     finally { setActiveId(''); }
   }
 

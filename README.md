@@ -5,17 +5,24 @@ ECHO is a Next.js Pages Router + FastAPI + PostgreSQL application for private AI
 ## Active experience
 
 - Email/password accounts with HTTP-only cookie sessions.
-- A focused workspace for private chat, ECHO Brain, and representative settings.
-- Owner-managed memories and document knowledge with explicit private/public visibility.
-- Saved owner chat history with knowledge references shown for responses.
+- A responsive workspace for Dashboard, Chat, ECHO Brain, Tasks, Workspace, My Representative, Notifications, and Settings.
+- Private AI chat with saved owner history and knowledge references.
+- Owner-managed memories with categories and explicit private/public visibility.
+- Persistent owner-scoped task create, edit, complete, and delete workflows.
+- Document import and knowledge review; extracted sections are retained, not original file uploads.
+- Representative profile configuration, public profile previews, and account settings.
 - A personal identity and personality that are independent of avatar providers.
-- Docker Compose, PostgreSQL migrations, and automated backend/frontend checks.
+- Docker Compose, PostgreSQL migrations, and backend/frontend tests.
 
-Avatar, meeting, and ECHO World implementations, provider configuration, and database records are retained. Their old `/avatar-lab`, `/meeting`, and `/world` entry points are hidden or redirect away from the active assistant experience; they are not required for ECHO chat and should not be treated as part of the current UI.
+Avatar, meeting, and ECHO World implementations, provider configuration, and database records are retained for historical compatibility. `/avatar-lab`, `/meeting`, and `/world/*` redirect to the Dashboard; they are not part of the active product experience.
 
-## Not yet implemented
+## Known limitations
 
-Tasks, a separate file workspace, external integrations, autonomous actions, payment processing, account export/deletion workflows, production monitoring, and a production security audit are not claimed as finished. Do not deploy this development release for public paid usage.
+- Email, calendar, and connected-app integrations are unavailable; no connected services or events are fabricated.
+- Task reminders, notifications, approvals, and representative inquiry management do not have working backend workflows.
+- Separate chat threads, stop-generation, document preview, and full-text search of original uploaded files are not supported.
+- Account deletion, payment processing, production monitoring, and a formal production security review remain outstanding.
+- This development release is not ready for public paid usage.
 
 ## Quick start (Ubuntu, Docker)
 
@@ -23,9 +30,6 @@ Tasks, a separate file workspace, external integrations, autonomous actions, pay
 cp .env.example .env
 python3 -c 'import secrets; print(secrets.token_urlsafe(48))'
 # Paste generated secret as JWT_SECRET_KEY in root .env
-# Set LIVEAVATAR_API_KEY in .env to enable provider-backed video sessions.
-# LIVEAVATAR_SANDBOX=true allows only HeyGen's Wayne sandbox avatar.
-# Set it to false to use the six configured/production avatars (provider credits apply).
 # Optional: set AI_API_KEY and AI_MODEL for ECHO's own AI endpoints.
 docker compose up --build -d
 docker compose ps
@@ -40,47 +44,12 @@ To let users on your tailnet access ECHO over private HTTPS, follow the
 
 `FRONTEND_URL` is the primary browser origin. Add any additional frontend origins as a comma-separated list in `FRONTEND_ORIGINS` (for example, the HTTPS Tailscale hostname); do not include paths. Docker Compose passes both settings to the API. Cookie-authenticated write requests require an allowlisted `Origin`, and the room WebSocket checks its origin separately.
 
-### ECHO World meeting rooms
+### Retired avatar and World routes
 
-Room owners can create a room invite link from `/world/rooms`. Invites are
-high-entropy bearer links: anyone who has the link can join, and creating a
-replacement link revokes the previous one. The invite is kept in the URL
-fragment and is sent only during the room WebSocket join. Share links privately.
-
-The current deployment is Tailscale-only, so invitees must be able to reach the
-tailnet hostname. For a future custom domain, use HTTPS and set `FRONTEND_URL`
-to the exact public origin and `NEXT_PUBLIC_API_URL` to the reachable HTTPS API
-URL when building the frontend. The reverse proxy must support WebSocket
-upgrades; keep the database and backend private. A custom domain does not by
-itself make the app production-ready: complete the public-deployment security
-checklist below before opening it to the internet.
-
-Room voice and optional live camera are peer-to-peer. The camera is off by
-default; the browser requests camera permission only after a participant turns
-it on. Audio/video are sent directly between room participants and are not
-recorded or stored by ECHO. This mesh is intended for small groups of about
-2–4 people, uses a public STUN server, and may fail on networks that require a
-TURN relay. It is not a virtual camera or a Google Meet/Zoom/Teams bot.
-ECHO's voice agent is host-controlled, speaks only after the host asks it, and uses the selected ECHO's profile and public
-knowledge; private memories are not sent to the meeting agent. The AI
-note-taker is separate from audio recording: every connected attendee must
-explicitly opt in before speech recognition starts. Browser speech-recognition
-services may process audio outside ECHO. Every attendee must also start
-recognition on their own device. Transcript text passes through ECHO in memory
-and is sent to the configured AI provider only when the host saves notes; ECHO
-stores the summary for the host and does not retain raw audio or transcript.
-Speech recognition is browser-dependent, and the feature is unavailable when
-the browser does not support it.
-
-Room chat also supports speech-to-text messages and short playable voice
-messages. Voice clips are relayed through ECHO in memory and are not saved.
-Browser speech recognition may process audio through the browser's speech
-service; recognized text is shared with the room. Translation is optional and
-requires each speaker and each recipient to opt in. When enabled, recognized
-text is sent to the configured AI provider for translation into each recipient's
-selected language. Translated text can be read aloud with the browser's
-speech-synthesis feature; translated audio is not stored. Browser support and
-available speech voices vary.
+The legacy `/avatar-lab`, `/meeting`, and `/world/*` pages are not active workflows
+and redirect to `/dashboard`. Their source code, historical records, and provider
+configuration are retained; they are not required to run the personal assistant.
+Do not treat the legacy provider setup notes below as current user instructions.
 
 ### Password reset email
 
@@ -92,9 +61,9 @@ source control. `FRONTEND_URL` must be the exact HTTPS URL users open so reset
 links return to the correct app. Reset tokens are single-use, expire after 30
 minutes, and are stored only as hashes.
 
-## Preserved legacy avatar/provider implementation
+## Legacy avatar/provider implementation (inactive)
 
-The following implementation and configuration are retained for future reactivation; avatar and meeting routes are not part of the active ECHO 2.0 navigation. Keep existing provider secrets and records intact. Re-enabling a provider UI requires a separate review of consent, billing, and end-to-end behavior.
+This section documents retained implementation only. The product no longer depends on avatars, provider sessions, or 3D rendering, and its legacy routes are redirected. Existing records and secrets are not modified by the redesign. Re-enabling any legacy provider UI would require a separate review of consent, billing, security, and end-to-end behavior.
 
 ECHO Local 3D is the default Studio engine. HeyGen LiveAvatar remains an optional premium provider, with the official SDK installed for the Next.js Pages Router client; its API key remains exclusively in the FastAPI backend. Existing six-slot settings are `LIVEAVATAR_AVATAR_1_ID` through `_6_ID`, with matching `_VOICE_ID` and `_MODEL` variables. They are passed through Docker Compose and are not exposed by provider status responses.
 
@@ -137,11 +106,11 @@ Avatar Studio offers Tavus face and voice training using publicly reachable HTTP
 
 ## Migration and existing data
 
-The backend Docker entrypoint runs `alembic upgrade head` (see backend/Dockerfile). Migration `0009_liveavatar_consent` adds provider context references and persisted photo/persona consent metadata; `0016_local_avatar_choice` adds a non-destructive local-avatar selection column to ECHO identities. Keep your existing Docker volume when upgrading. Back up the database before applying migrations.
+The backend Docker entrypoint runs `alembic upgrade head` (see backend/Dockerfile). Migration `0017_memory_categories` adds categories to saved knowledge, and `0018_tasks` creates the owner-scoped task table. Earlier migrations also retain avatar/provider records, including migration `0009_liveavatar_consent` and `0016_local_avatar_choice`. Keep your existing Docker volume when upgrading and back up the database before applying migrations.
 
 ## Safety and privacy boundaries
 
-Only explicitly public memories are included in public chat. Private chat requires ownership. AI identity disclosure is shown in UI. Introductions require recipient approval and share public taglines only. Tavus offers consent-gated custom voice training from a publicly hosted audio URL, but it has not been live-tested here and is not represented as the user's original voice passthrough. This is a **development build**: before public paid use, complete a formal security review, verify CSRF protections across all browser write paths, and implement production-grade secret management, account export/deletion, moderation/reporting, backup/restore, and operational monitoring. Do not deploy it as-is for public paid usage.
+Only explicitly public memories are included in public representative responses. Private chat requires ownership, and public pages disclose that ECHO is an AI. This is a **development build**: before public paid use, complete a formal security review, verify CSRF protections across all browser write paths, and implement production-grade secret management, account deletion, moderation/reporting, backup/restore, and operational monitoring. Do not deploy it as-is for public paid usage.
 
 ## Development
 
@@ -159,18 +128,6 @@ For mocked browser workflows, run `cd frontend && npx playwright install chromiu
 
 The current 11-phase plan, audit findings, and acceptance checks are maintained in the [implementation tracker](docs/IMPLEMENTATION_TRACKER.md).
 
-
-## Immersive additions
-- `/avatar-lab`: 3D procedural human and speech animation demo.
-- `/meeting`: browser avatar video stream demo; not a video-conference bot.
-- `/world/rooms`: invited ECHO World rooms with peer voice and optional
-  peer-to-peer camera video, speech-to-text and playable voice chat, opt-in
-  per-attendee translation, a host-directed ECHO voice agent, and consent-gated
-  AI meeting summaries. This is not a Google Meet/Zoom/Teams bot or a
-  provider-backed live-video avatar.
-- `/world/inbox`: approved AI-to-AI dialogue; requires AI_API_KEY for model replies.
-
-Read `IMPLEMENTATION_STATUS.md` for exact limitations and production checklist.
 
 ## Security update
 See [Start Here](docs/START_HERE.md), [Feature Status](docs/FEATURE_STATUS.md), and [Security Hardening](docs/SECURITY_HARDENING.md). This engineering release is not certified for public production deployment.

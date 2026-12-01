@@ -2,7 +2,6 @@ import { useEffect, useState } from 'react';
 import Head from 'next/head';
 import Link from 'next/link';
 import { useRouter } from 'next/router';
-import DocumentPanel from '../components/DocumentPanel';
 import Layout from '../components/Layout';
 import MemoryPanel from '../components/MemoryPanel';
 import { echoes, isUnauthorizedError } from '../lib/api';
@@ -34,33 +33,31 @@ export default function BrainPage() {
     return () => { active = false; };
   }, [router]);
 
+  const selected = profiles.find(profile => profile.id === selectedId);
+
   return <Layout loggedIn>
-    <Head><title>ECHO Brain | ECHO</title><meta name="description" content="Manage the knowledge your ECHO is allowed to use." /></Head>
-    <main className="container">
-      <header className="page-head">
-        <div><div className="eyebrow">OWNER-CONTROLLED KNOWLEDGE</div><h1>ECHO Brain</h1><p className="muted">Add, review, and manage the facts your ECHO may use. Private knowledge stays out of public conversations.</p></div>
+    <Head><title>ECHO Brain | ECHO</title><meta name="description" content="Manage the private and public knowledge used by your ECHO." /></Head>
+    <main className="echo-page echo-brain-page">
+      <header className="echo-page-heading">
+        <div><span className="echo-overline">YOUR KNOWLEDGE, YOUR RULES</span><h1>ECHO Brain</h1><p>Save facts and documents your assistant can use. You control what stays private and what may be shared publicly.</p></div>
+        <Link className="echo-button echo-button-secondary" href="/workspace?tab=documents">Open documents</Link>
       </header>
       {error ? <p className="error" role="alert">{error}</p> : null}
-      {loading ? <p className="muted" role="status">Loading your ECHOs…</p> : null}
-      {!loading && profiles.length === 0 ? <section className="card empty-state">
-        <h2>Start with an ECHO</h2>
-        <p>Create a representative before adding its knowledge.</p>
-        <Link className="button" href="/creator">Create an ECHO</Link>
+      {loading ? <p className="echo-muted" role="status">Loading your ECHOs…</p> : null}
+      {!loading && profiles.length === 0 ? <section className="echo-empty-card">
+        <div className="echo-empty-mark" aria-hidden="true">E</div><h2>Create your ECHO first</h2>
+        <p>Each ECHO has its own saved knowledge and public-sharing controls.</p>
+        <Link className="echo-button echo-button-primary" href="/creator">Create an ECHO</Link>
       </section> : null}
       {!loading && profiles.length > 0 ? <>
-        <label className="form brain-profile-select">ECHO
-          <select value={selectedId} onChange={event => setSelectedId(event.target.value)}>
+        <div className="echo-brain-toolbar">
+          <label htmlFor="brain-echo-select">Knowledge belongs to</label>
+          <select id="brain-echo-select" value={selectedId} onChange={event => setSelectedId(event.target.value)}>
             {profiles.map(profile => <option key={profile.id} value={profile.id}>{profile.name}</option>)}
           </select>
-        </label>
-        {selectedId ? <>
-          <MemoryPanel key={selectedId} echoId={selectedId} />
-          <details className="card section-space">
-            <summary>Manage previously uploaded knowledge documents</summary>
-            <p className="muted">These documents use your existing document library. They are kept separately from saved memories.</p>
-            <DocumentPanel key={`documents-${selectedId}`} echoId={selectedId} />
-          </details>
-        </> : null}
+          {selected ? <span className={`echo-visibility-pill ${selected.is_public ? 'is-public' : ''}`}>{selected.is_public ? 'Public profile enabled' : 'Private profile'}</span> : null}
+        </div>
+        {selectedId ? <MemoryPanel key={selectedId} echoId={selectedId} /> : null}
       </> : null}
     </main>
   </Layout>;

@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useState } from 'react';
-import { studio, type KnowledgeDocument } from '../lib/api';
+import { useRouter } from 'next/router';
+import { isUnauthorizedError, studio, type KnowledgeDocument } from '../lib/api';
 
 export default function DocumentLibrary({echoId, revision, onChanged}: {
   echoId: string; revision: number; onChanged: () => Promise<void> | void;
 }) {
+  const router = useRouter();
   const [documents, setDocuments] = useState<KnowledgeDocument[]>([]);
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState('');
@@ -16,11 +18,12 @@ export default function DocumentLibrary({echoId, revision, onChanged}: {
       setDocuments(await studio.documents(echoId));
       setError('');
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Could not load your document library.');
+      if (isUnauthorizedError(cause)) void router.replace('/login');
+      else setError(cause instanceof Error ? cause.message : 'Could not load your document library.');
     } finally {
       setLoading(false);
     }
-  }, [echoId]);
+  }, [echoId, router]);
 
   useEffect(() => { void load(); }, [load, revision]);
 
@@ -38,7 +41,8 @@ export default function DocumentLibrary({echoId, revision, onChanged}: {
       await onChanged();
       setNotice(`Document “${document.title}” is now ${visibility}.`);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Could not change document visibility.');
+      if (isUnauthorizedError(cause)) void router.replace('/login');
+      else setError(cause instanceof Error ? cause.message : 'Could not change document visibility.');
     } finally {
       setBusyId('');
     }
@@ -56,7 +60,8 @@ export default function DocumentLibrary({echoId, revision, onChanged}: {
       await onChanged();
       setNotice(`Document “${document.title}” and its saved sections were deleted.`);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Could not delete document.');
+      if (isUnauthorizedError(cause)) void router.replace('/login');
+      else setError(cause instanceof Error ? cause.message : 'Could not delete document.');
     } finally {
       setBusyId('');
     }

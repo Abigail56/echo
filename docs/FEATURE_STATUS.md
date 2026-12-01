@@ -1,19 +1,26 @@
-# ECHO 2.0 feature acceptance status
+# ECHO personal assistant feature acceptance status
 
 ## Active personal assistant
 
 | Capability | Status |
 |---|---|
-| User accounts and ECHO profiles | Retained |
-| Private owner chat and saved conversation history | Active |
-| Owner-controlled memories and visibility | Active in ECHO Brain |
-| Knowledge-document management | Preserved and reachable from ECHO Brain |
-| Simplified navigation and dashboard | Active |
-| Tasks, file workspace, external integrations, and autonomous actions | Not implemented |
+| User accounts and ECHO profiles | Existing authentication and profile APIs retained; live sign-in was not part of mocked browser tests |
+| Private owner chat and saved conversation history | Active; real backend path retained and covered by mocked browser smoke test |
+| Owner-controlled memories, categories, and visibility | Active in ECHO Brain; category create/edit behavior covered by backend tests |
+| Knowledge-document management | Active import and review; extracted sections are retained, not source-file bytes |
+| Tasks | Active owner-scoped create, edit, complete, delete, and account export workflows |
+| Dashboard and responsive workspace shell | Active; mobile, tablet, desktop widths and keyboard drawer behavior covered by browser smoke tests |
+| Workspace email, calendar, and connected apps | Unavailable; UI explicitly states no live actions or connected accounts |
+| My Representative | Profile configuration and public preview are active; inquiry management is unavailable |
+| Notifications | Unavailable; no notification backend is represented as active |
+| Settings | Password reset request, appearance preference, and account export are available; account deletion is not |
+| Production readiness | Not ready for public paid use; account deletion, billing, monitoring, and formal security review remain |
 
 Avatar, meeting, and ECHO World UI are not active in this release. Their provider configuration, backend integrations, migrations, and existing records are retained; legacy entry points redirect away from the assistant experience.
 
-## Preserved legacy implementation
+## Legacy digital-human implementation inventory (inactive)
+
+The details below describe retained legacy code, not active ECHO assistant workflows. Legacy routes redirect to `/dashboard`; no avatar provider or 3D renderer is required for chat, knowledge, or tasks.
 
 | Capability | Status |
 |---|---|

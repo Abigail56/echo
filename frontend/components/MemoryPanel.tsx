@@ -1,24 +1,48 @@
 import { FormEvent, useCallback, useEffect, useState } from 'react';
-import { studio } from '../lib/api';
+import { useRouter } from 'next/router';
+import { isUnauthorizedError, studio } from '../lib/api';
 import DocumentImport from './DocumentImport';
 import DocumentLibrary from './DocumentLibrary';
 
 type MemoryVisibility = 'private' | 'public';
-type Memory = { id: string; title: string; content: string; visibility: MemoryVisibility; created_at?: string };
+type MemoryCategory = 'about_me' | 'education' | 'career' | 'projects' | 'preferences' | 'goals' | 'business' | 'instructions' | 'general';
+type Memory = { id: string; title: string; content: string; visibility: MemoryVisibility; category: MemoryCategory; created_at?: string };
+
+const categories: Array<{ value: MemoryCategory; label: string }> = [
+  { value: 'about_me', label: 'About Me' },
+  { value: 'education', label: 'Education' },
+  { value: 'career', label: 'Career' },
+  { value: 'projects', label: 'Projects' },
+  { value: 'preferences', label: 'Preferences' },
+  { value: 'goals', label: 'Goals' },
+  { value: 'business', label: 'Business' },
+  { value: 'instructions', label: 'Instructions' },
+  { value: 'general', label: 'General' },
+];
+
+function categoryName(category: MemoryCategory): string {
+  return categories.find(item => item.value === category)?.label || 'General';
+}
 
 function errorMessage(cause: unknown): string {
   return cause instanceof Error ? cause.message : 'Something went wrong.';
 }
 
 export default function MemoryPanel({ echoId }: { echoId: string }) {
+  const router = useRouter();
   const [items, setItems] = useState<Memory[]>([]);
   const [title, setTitle] = useState('');
   const [content, setContent] = useState('');
   const [visibility, setVisibility] = useState<MemoryVisibility>('private');
+  const [category, setCategory] = useState<MemoryCategory>('about_me');
+  const [search, setSearch] = useState('');
+  const [categoryFilter, setCategoryFilter] = useState<MemoryCategory | 'all'>('all');
+  const [visibilityFilter, setVisibilityFilter] = useState<MemoryVisibility | 'all'>('all');
   const [editingId, setEditingId] = useState('');
   const [editTitle, setEditTitle] = useState('');
   const [editContent, setEditContent] = useState('');
   const [editVisibility, setEditVisibility] = useState<MemoryVisibility>('private');
+  const [editCategory, setEditCategory] = useState<MemoryCategory>('general');
   const [busy, setBusy] = useState(false);
   const [busyId, setBusyId] = useState('');
   const [loading, setLoading] = useState(true);
@@ -26,18 +50,21 @@ export default function MemoryPanel({ echoId }: { echoId: string }) {
   const [notice, setNotice] = useState('');
   const [libraryRevision, setLibraryRevision] = useState(0);
 
-  const refresh = useCallback(async () => {
+  const refresh = useCallback(async (): Promise<boolean> => {
     try {
       const memories = await studio.memories(echoId) as Memory[];
       setItems(memories);
       setLibraryRevision(current => current + 1);
       setError('');
+      return true;
     } catch (cause) {
-      setError(errorMessage(cause));
+      if (isUnauthorizedError(cause)) void router.replace('/login');
+      else setError(errorMessage(cause));
+      return false;
     } finally {
       setLoading(false);
     }
-  }, [echoId]);
+  }, [echoId, router]);
 
   useEffect(() => {
     let cancelled = false;
@@ -45,7 +72,10 @@ export default function MemoryPanel({ echoId }: { echoId: string }) {
     studio.memories(echoId).then(memories => {
       if (!cancelled) { setItems(memories as Memory[]); setError(''); }
     }).catch(cause => {
-      if (!cancelled) setError(errorMessage(cause));
+      if (!cancelled) {
+        if (isUnauthorizedError(cause)) void router.replace('/login');
+        else setError(errorMessage(cause));
+      }
     }).finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
   }, [echoId]);
@@ -57,14 +87,15 @@ export default function MemoryPanel({ echoId }: { echoId: string }) {
     setError('');
     setNotice('');
     try {
-      await studio.addMemory(echoId, { title: title.trim(), content: content.trim(), visibility });
+      await studio.addMemory(echoId, { title: title.trim(), content: content.trim(), visibility, category });
       setTitle('');
       setContent('');
       setVisibility('private');
-      await refresh();
-      setNotice('Memory saved with your chosen visibility.');
+      setCategory('about_me');
+      if (await refresh()) setNotice('Memory saved with your chosen visibility.');
     } catch (cause) {
-      setError(errorMessage(cause));
+      if (isUnauthorizedError(cause)) void router.replace('/login');
+      else setError(errorMessage(cause));
     } finally {
       setBusy(false);
     }
@@ -75,6 +106,7 @@ export default function MemoryPanel({ echoId }: { echoId: string }) {
     setEditTitle(memory.title);
     setEditContent(memory.content);
     setEditVisibility(memory.visibility);
+    setEditCategory(memory.category || 'general');
     setNotice('');
     setError('');
   }
@@ -87,13 +119,13 @@ export default function MemoryPanel({ echoId }: { echoId: string }) {
     setError('');
     try {
       await studio.updateMemory(echoId, editingId, {
-        title: editTitle.trim(), content: editContent.trim(), visibility: editVisibility,
+        title: editTitle.trim(), content: editContent.trim(), visibility: editVisibility, category: editCategory,
       });
       setEditingId('');
-      await refresh();
-      setNotice('Memory updated.');
+      if (await refresh()) setNotice('Memory updated.');
     } catch (cause) {
-      setError(errorMessage(cause));
+      if (isUnauthorizedError(cause)) void router.replace('/login');
+      else setError(errorMessage(cause));
     } finally {
       setBusyId('');
     }
@@ -107,10 +139,10 @@ export default function MemoryPanel({ echoId }: { echoId: string }) {
     try {
       await studio.removeMemory(echoId, memory.id);
       if (editingId === memory.id) setEditingId('');
-      await refresh();
-      setNotice('Memory deleted.');
+      if (await refresh()) setNotice('Memory deleted.');
     } catch (cause) {
-      setError(errorMessage(cause));
+      if (isUnauthorizedError(cause)) void router.replace('/login');
+      else setError(errorMessage(cause));
     } finally {
       setBusyId('');
     }
@@ -118,14 +150,20 @@ export default function MemoryPanel({ echoId }: { echoId: string }) {
 
   const privateCount = items.filter(item => item.visibility === 'private').length;
   const publicCount = items.length - privateCount;
+  const visibleItems = items.filter(memory => {
+    const matchesSearch = `${memory.title} ${memory.content}`.toLowerCase().includes(search.trim().toLowerCase());
+    const matchesCategory = categoryFilter === 'all' || (memory.category || 'general') === categoryFilter;
+    const matchesVisibility = visibilityFilter === 'all' || memory.visibility === visibilityFilter;
+    return matchesSearch && matchesCategory && matchesVisibility;
+  });
 
-  return <section className="memory-v8 section-space" aria-labelledby="memories-heading" id="echo-memories">
-    <header className="memory-v8-heading">
-      <div><span className="section-kicker">KNOWLEDGE / YOUR RULES</span><h2 id="memories-heading">ECHO Memory Center</h2>
-        <p>Add factual knowledge your ECHO may use. Private memories are for owner chat; public memories may be used in conversations with visitors. Avoid passwords or sensitive credentials.</p></div>
+  return <section className="echo-memory-center" aria-labelledby="memories-heading" id="echo-memories">
+    <header className="echo-section-heading">
+      <div><span className="echo-overline">KNOWLEDGE / YOUR RULES</span><h2 id="memories-heading">Saved knowledge</h2>
+        <p>Add factual information your ECHO may use. Private records stay in your owner chat; public records may be used in visitor conversations. Never store passwords or credentials.</p></div>
     </header>
-    <div className="memory-v8-stats" aria-label="Memory overview">
-      <div><span>Total memories</span><strong>{loading ? '—' : items.length}</strong></div>
+    <div className="echo-memory-stats" aria-label="Memory overview">
+      <div><span>Saved records</span><strong>{loading ? '—' : items.length}</strong></div>
       <div><span>Private</span><strong>{loading ? '—' : privateCount}</strong></div>
       <div><span>Public</span><strong>{loading ? '—' : publicCount}</strong></div>
     </div>
@@ -133,39 +171,56 @@ export default function MemoryPanel({ echoId }: { echoId: string }) {
     {notice ? <p className="voice-status" role="status">{notice}</p> : null}
 
     <DocumentImport echoId={echoId} onImported={refresh} />
-    <DocumentLibrary echoId={echoId} revision={libraryRevision} onChanged={refresh} />
-    <div className="memory-v8-layout">
-      <form className="form memory-v8-create" onSubmit={event => void add(event)}>
-        <div><span className="section-kicker">ADD KNOWLEDGE</span><h3>Teach your ECHO.</h3><p>Write a specific fact or detail that your representative should know.</p></div>
+    <DocumentLibrary echoId={echoId} revision={libraryRevision} onChanged={async () => { await refresh(); }} />
+    <div className="echo-memory-layout">
+      <form className="form echo-memory-create" onSubmit={event => void add(event)}>
+        <div><span className="echo-overline">ADD KNOWLEDGE</span><h3>Teach your ECHO</h3><p>Write a specific fact, preference, goal, or instruction.</p></div>
         <label>Memory title<input required minLength={2} maxLength={120} value={title} onChange={event => setTitle(event.target.value)} placeholder="e.g. Portfolio projects" /></label>
         <label>Information<textarea required minLength={2} maxLength={5000} rows={5} value={content} onChange={event => setContent(event.target.value)} placeholder="Write the knowledge here…" /></label>
+        <label>Category<select value={category} onChange={event => setCategory(event.target.value as MemoryCategory)}>
+          {categories.map(item => <option key={item.value} value={item.value}>{item.label}</option>)}
+        </select></label>
         <label>Visibility<select value={visibility} onChange={event => setVisibility(event.target.value as MemoryVisibility)}>
           <option value="private">Private — owner chat only</option><option value="public">Public — approved for visitors</option>
         </select></label>
-        {visibility === 'public' ? <p className="memory-v8-warning">Public knowledge may be included in replies to visitors. Only publish information you are comfortable sharing.</p> : <p className="memory-v8-tip">Private memories may be used in your owner chat, and are not included in public ECHO chat.</p>}
-        <button className="button" type="submit" disabled={busy}>{busy ? 'Saving…' : 'Save memory ↗'}</button>
+        {visibility === 'public' ? <p className="echo-privacy-note is-public">Public knowledge may be included in replies to visitors. Only publish information you are comfortable sharing.</p> : <p className="echo-privacy-note">Private knowledge is only available to your owner chat, never public ECHO chat.</p>}
+        <button className="echo-button echo-button-primary" type="submit" disabled={busy}>{busy ? 'Saving…' : 'Save knowledge'}</button>
       </form>
 
-      <div className="memory-v8-library">
-        <div className="memory-v8-library-heading"><div><span className="section-kicker">SAVED KNOWLEDGE</span><h3>Your memory library</h3></div><span>{loading ? 'Loading…' : `${items.length} / 100`}</span></div>
-        {loading ? <p className="memory-v8-empty" role="status">Loading approved memories…</p> : null}
-        {!loading && !items.length && !error ? <div className="memory-v8-empty"><strong>Nothing stored yet.</strong><p>Your first approved memory will appear here.</p></div> : null}
-        <div className="memory-v8-list">
-          {items.map(memory => <article className="memory-v8-item" key={memory.id}>
-            {editingId === memory.id ? <form className="form memory-v8-edit" onSubmit={event => void saveEdit(event)}>
+      <div className="echo-memory-library">
+        <div className="echo-memory-library-heading"><div><span className="echo-overline">YOUR KNOWLEDGE</span><h3>Review and organize</h3></div><span>{loading ? 'Loading…' : `${items.length} saved`}</span></div>
+        <div className="echo-memory-filters">
+          <label>Search knowledge<input type="search" value={search} onChange={event => setSearch(event.target.value)} placeholder="Search title or content" /></label>
+          <label>Visibility<select value={visibilityFilter} onChange={event => setVisibilityFilter(event.target.value as MemoryVisibility | 'all')}>
+            <option value="all">All visibility</option><option value="private">Private</option><option value="public">Public</option>
+          </select></label>
+        </div>
+        <div className="echo-category-filters" role="group" aria-label="Filter by knowledge category">
+          <button type="button" aria-pressed={categoryFilter === 'all'} onClick={() => setCategoryFilter('all')}>All categories</button>
+          {categories.map(item => <button key={item.value} type="button" aria-pressed={categoryFilter === item.value} onClick={() => setCategoryFilter(item.value)}>{item.label}</button>)}
+        </div>
+        {loading ? <p className="echo-empty-message" role="status">Loading saved knowledge…</p> : null}
+        {!loading && !items.length && !error ? <div className="echo-empty-message"><strong>Nothing saved yet.</strong><p>Your approved records and imported sections will appear here.</p></div> : null}
+        {!loading && items.length > 0 && !visibleItems.length ? <div className="echo-empty-message"><strong>No matching knowledge.</strong><p>Try another search or filter.</p></div> : null}
+        <div className="echo-memory-list">
+          {visibleItems.map(memory => <article className="echo-memory-item" key={memory.id}>
+            {editingId === memory.id ? <form className="form echo-memory-edit" onSubmit={event => void saveEdit(event)}>
               <label>Memory title<input required minLength={2} maxLength={120} value={editTitle} onChange={event => setEditTitle(event.target.value)} /></label>
               <label>Information<textarea required minLength={2} maxLength={5000} rows={5} value={editContent} onChange={event => setEditContent(event.target.value)} /></label>
+              <label>Category<select value={editCategory} onChange={event => setEditCategory(event.target.value as MemoryCategory)}>
+                {categories.map(item => <option key={item.value} value={item.value}>{item.label}</option>)}
+              </select></label>
               <label>Visibility<select value={editVisibility} onChange={event => setEditVisibility(event.target.value as MemoryVisibility)}>
                 <option value="private">Private — owner chat only</option><option value="public">Public — approved for visitors</option>
               </select></label>
-              {editVisibility === 'public' ? <p className="memory-v8-warning">Changing this memory to public allows it to be used in public ECHO responses.</p> : null}
-              <div className="memory-v8-actions"><button className="button small" type="submit" disabled={Boolean(busyId)}>{busyId === memory.id ? 'Saving…' : 'Save changes'}</button><button className="button button-outline small" type="button" disabled={Boolean(busyId)} onClick={() => setEditingId('')}>Cancel</button></div>
+              {editVisibility === 'public' ? <p className="echo-privacy-note is-public">Changing this memory to public allows it to be used in public ECHO responses.</p> : null}
+              <div className="echo-memory-actions"><button className="echo-button echo-button-primary" type="submit" disabled={Boolean(busyId)}>{busyId === memory.id ? 'Saving…' : 'Save changes'}</button><button className="echo-button echo-button-secondary" type="button" disabled={Boolean(busyId)} onClick={() => setEditingId('')}>Cancel</button></div>
             </form> : <>
-              <div className="memory-v8-item-top"><strong>{memory.title}</strong><span className={`badge ${memory.visibility === 'public' ? 'badge-public' : 'badge-private'}`}>{memory.visibility}</span></div>
+              <div className="echo-memory-item-top"><div><strong>{memory.title}</strong><div className="echo-memory-badges"><span className="echo-category-badge">{categoryName(memory.category || 'general')}</span><span className={`echo-visibility-pill ${memory.visibility === 'public' ? 'is-public' : ''}`}>{memory.visibility}</span></div></div></div>
               <p>{memory.content}</p>
-              <div className="memory-v8-actions">
-                <button className="button button-outline small" type="button" disabled={Boolean(busyId)} onClick={() => beginEdit(memory)}>Edit memory</button>
-                <button className="memory-v8-delete" type="button" disabled={Boolean(busyId)} onClick={() => void remove(memory)}>{busyId === memory.id ? 'Deleting…' : 'Delete'}</button>
+              <div className="echo-memory-actions">
+                <button className="echo-button echo-button-secondary" type="button" disabled={Boolean(busyId)} onClick={() => beginEdit(memory)}>Edit</button>
+                <button className="echo-delete-button" type="button" disabled={Boolean(busyId)} onClick={() => void remove(memory)}>{busyId === memory.id ? 'Deleting…' : 'Delete'}</button>
               </div>
             </>}
           </article>)}

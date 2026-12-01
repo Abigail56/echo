@@ -50,6 +50,9 @@ export default function Studio() {
     setBusy(true);
     try {
       setEcho(await echoes.update(id, data));
+    } catch (cause) {
+      if (isUnauthorizedError(cause)) void router.replace('/login');
+      throw cause;
     } finally {
       setBusy(false);
     }
@@ -61,31 +64,36 @@ export default function Studio() {
       await echoes.remove(id);
       await router.push('/dashboard');
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Could not delete this ECHO.');
+      if (isUnauthorizedError(cause)) {
+        void router.replace('/login');
+      } else {
+        setError(cause instanceof Error ? cause.message : 'Could not delete this ECHO.');
+      }
     }
   }
 
   return <Layout loggedIn>
     <Head><title>{echo ? `${echo.name} | ECHO` : 'Representative | ECHO'}</title></Head>
     <main className="container narrow">
-      <Link href="/dashboard" className="back">← All ECHOs</Link>
+      <Link href="/representative" className="echo-back-link">← My Representative</Link>
       {error && <p className="error" role="alert">{error}</p>}
       {loading ? <p className="muted" role="status">Loading ECHO…</p> : echo ? <>
-        <div className="page-head">
+        <div className="echo-profile-heading">
           <div>
-            <div className="eyebrow">MY REPRESENTATIVE</div>
+            <div className="echo-overline">MY REPRESENTATIVE</div>
             <h1>{echo.name}</h1>
-            <p className="muted">Manage this ECHO’s identity, personality, and sharing settings.</p>
+            <p className="echo-muted">Manage this profile, approved biography, and public-sharing permissions.</p>
           </div>
-          <div className="memory-v8-actions">
-            <Link className="button button-outline small" href={`/chat?echoId=${encodeURIComponent(echo.id)}`}>Open private chat</Link>
-            <Link className="button button-outline small" href="/brain">Manage ECHO Brain</Link>
-            {echo.is_public ? <Link className="button ghost small" href={`/e/${echo.handle}`}>View public profile ↗</Link> : null}
+          <div className="echo-profile-actions">
+            <Link className="echo-button echo-button-secondary" href={`/chat?echoId=${encodeURIComponent(echo.id)}`}>Open private chat</Link>
+            <Link className="echo-button echo-button-secondary" href="/brain">Manage ECHO Brain</Link>
+            {echo.is_public ? <Link className="echo-text-link" href={`/e/${echo.handle}`}>Preview public profile ↗</Link> : null}
           </div>
         </div>
         <EchoForm key={echo.id} initial={echo} onSave={save} busy={busy} />
-        <div className="section-space">
-          <button className="danger" onClick={remove}>Delete ECHO permanently</button>
+        <div className="echo-danger-zone">
+          <div><h2>Delete representative</h2><p>This permanently removes this ECHO and its associated memories and chat history.</p></div>
+          <button className="echo-delete-button" type="button" onClick={() => void remove()}>Delete ECHO permanently</button>
         </div>
       </> : <p className="muted">This ECHO could not be loaded. <Link href="/dashboard">Return to your identities</Link>.</p>}
     </main>

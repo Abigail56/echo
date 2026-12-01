@@ -9,6 +9,7 @@ from app.api.immersive import router as immersive_router
 from app.api.avatar import router as avatar_router
 from app.api.live_avatar import router as live_avatar_router
 from app.api.documents import router as document_router
+from app.api.tasks import router as tasks_router
 
 app = FastAPI(title="ECHO API", version="0.1.0")
 frontend_origins = tuple(dict.fromkeys((
@@ -62,6 +63,7 @@ app.include_router(immersive_router, prefix="/api/v1")
 app.include_router(avatar_router, prefix="/api/v1")
 app.include_router(live_avatar_router, prefix="/api/v1")
 app.include_router(document_router, prefix="/api/v1")
+app.include_router(tasks_router, prefix="/api/v1")
 from app.api.privacy import router as privacy_router
 app.include_router(privacy_router, prefix="/api/v1")
 @app.get("/api/v1/health")

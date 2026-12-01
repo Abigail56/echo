@@ -14,6 +14,7 @@ from app.models.entities import (
     Post,
     RoomMeetingNote,
     UploadedDocument,
+    Task,
     Usage,
     User,
     WorldRoom,
@@ -69,6 +70,10 @@ def export_account(user:User=Depends(current_user),db:Session=Depends(session_de
         'private_chat_history': [
             item.model_dump(mode='json')
             for item in db.exec(select(ChatTurn).where(ChatTurn.owner_id == user.id)).all()
+        ],
+        'tasks': [
+            item.model_dump(mode='json')
+            for item in db.exec(select(Task).where(Task.owner_id == user.id)).all()
         ],
         'room_meeting_notes': [
             note.model_dump(mode='json')
