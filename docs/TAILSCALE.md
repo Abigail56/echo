@@ -36,6 +36,18 @@ public endpoint.
    the same tailnet. Tailscale Serve routes `/api/v1/` to the backend and all
    other paths to the frontend, including room WebSockets.
 
+   Room invitations can be copied from `/world/rooms`. Invitees do not need an
+   ECHO account, but they must be able to reach this Tailscale hostname. The invite
+   is a private bearer link; creating a replacement invite revokes the previous
+   one. The current room is not reachable by friends outside the tailnet.
+
+   To move to a custom domain later, terminate HTTPS at a reverse proxy and route
+   the frontend, `/api/v1/`, and WebSocket upgrades to their respective services.
+   Set `FRONTEND_URL` to the exact `https://` origin and build the frontend with
+   `NEXT_PUBLIC_API_URL=/api/v1` when the API is routed on the same origin. Keep
+   the backend and database private. Do not enable a public endpoint until the
+   public-deployment security checklist in the README is complete.
+
 The frontend API URL is embedded at build time. If you change
 `NEXT_PUBLIC_API_URL`, rebuild with `docker compose --profile tailscale up
 --build -d`. To return to local-only use, remove the Tailscale-specific

@@ -1,4 +1,8 @@
-"""Persist extracted text uploads separately from grouped document memories.\n\nRevision ID: 0013_uploaded_documents\nRevises: 0012_document_library\n"""
+"""Persist extracted text uploads separately from grouped knowledge documents.
+
+Revision ID: 0013_uploaded_documents
+Revises: 0012_document_library
+"""
 from alembic import op
 import sqlalchemy as sa
 import sqlmodel
@@ -7,6 +11,7 @@ revision = "0013_uploaded_documents"
 down_revision = "0012_document_library"
 branch_labels = None
 depends_on = None
+
 
 def upgrade():
     op.create_table(
@@ -22,7 +27,6 @@ def upgrade():
     )
     op.create_index("ix_uploadeddocument_echo_id", "uploadeddocument", ["echo_id"])
     op.create_index("ix_uploadeddocument_owner_id", "uploadeddocument", ["owner_id"])
-
 def downgrade():
     op.drop_index("ix_uploadeddocument_owner_id", table_name="uploadeddocument")
     op.drop_index("ix_uploadeddocument_echo_id", table_name="uploadeddocument")

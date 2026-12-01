@@ -1,79 +1,189 @@
 import { expect, test } from '@playwright/test';
 
-const avatarId = 'dd73ea75-1218-4ef3-92ce-606d5f7fbc0a';
 const echoId = 'a4d48a56-20c0-4bfc-8794-7712c3fc97da';
+let taskRecords: Array<Record<string, unknown>> = [];
+let memoryRecords: Array<Record<string, unknown>> = [];
 
 test.beforeEach(async ({ page }) => {
+  taskRecords = [];
+  memoryRecords = [];
   await page.route('**/api/v1/**', async route => {
-    const path = new URL(route.request().url()).pathname;
+    const request = route.request();
+    const path = new URL(request.url()).pathname;
     if (path.endsWith('/auth/me')) {
       return route.fulfill({ json: { id: 'user-test', email: 'test@example.com', name: 'Test User' } });
     }
-    if (path.endsWith('/avatar/providers/status')) {
-      return route.fulfill({ json: {
-        primary_provider: 'liveavatar',
-        local: { enabled: false, configured: false, available: false, message: 'Not configured' },
-        liveavatar: { enabled: true, authenticated: true, message: 'Mock LiveAvatar account', credits_left: '100' },
-        tavus: {
-          enabled: true, configured: false, authenticated: false, pal_accessible: false,
-          message: 'Mock Tavus account unavailable',
-        },
-        capabilities: {},
-      } });
+    if (path.endsWith('/auth/logout') && request.method() === 'POST') {
+      return route.fulfill({ status: 204 });
     }
-    if (path.endsWith('/avatar/catalog')) {
-      return route.fulfill({ json: {
-        avatars: [{
-          id: avatarId, provider: 'liveavatar', name: 'Wayne Sandbox', status: 'ACTIVE',
-          selectable: true, preview_url: null, thumbnail_url: null,
-        }],
-        providers: {
-          local: { id: 'local', name: 'Local', enabled: false, configured: false, available: false, message: 'Not configured' },
-          liveavatar: { id: 'liveavatar', name: 'LiveAvatar', enabled: true, configured: true, available: true, sandbox: true, default_avatar_id: avatarId },
-          tavus: { id: 'tavus', name: 'Tavus', enabled: true, configured: false, available: false, message: 'Not configured' },
-        },
-      } });
+    if (path.endsWith('/account/export') && request.method() === 'GET') {
+      return route.fulfill({ json: { profiles: [], memories: [], chat_history: [], tasks: [] } });
     }
-    if (path.endsWith('/avatar/live/preference')) {
-      return route.fulfill({ json: { avatar_id: avatarId } });
-    }
-    if (path.endsWith('/avatar/live/usage')) {
-      return route.fulfill({ json: { credits_left: 100 } });
-    }
-    if (path.endsWith('/echoes')) {
+    if (path.endsWith('/echoes') && request.method() === 'GET') {
       return route.fulfill({ json: [{
         id: echoId, owner_id: 'user-test', handle: 'test-echo', name: 'Test ECHO', tagline: '',
         personality: 'Helpful', private_knowledge: '', public_knowledge: '',
-        avatar_color: '#111111', avatar_style: 'default', is_public: false,
+        avatar_color: 'cyan', avatar_style: 'orb', is_public: false,
       }] });
+    }
+    if (path.endsWith(`/echoes/${echoId}/chat/history`)) {
+      return route.fulfill({ json: [] });
+    }
+    if (path.endsWith(`/echoes/${echoId}/chat`) && request.method() === 'POST') {
+      return route.fulfill({ json: { reply: 'This is a private ECHO response.', demo: false, sources: [] } });
+    }
+    if (path.endsWith('/tasks')) {
+      if (request.method() === 'GET') return route.fulfill({ json: taskRecords });
+      if (request.method() === 'POST') {
+        const body = request.postDataJSON();
+        const task = { ...body, id: `task-${taskRecords.length + 1}`, completed: false, created_at: new Date().toISOString(), updated_at: new Date().toISOString() };
+        taskRecords.push(task);
+        return route.fulfill({ status: 201, json: task });
+      }
+    }
+    if (path.includes('/tasks/')) {
+      const taskId = path.split('/').pop() || '';
+      const index = taskRecords.findIndex(task => task.id === taskId);
+      if (request.method() === 'PATCH' && index >= 0) {
+        taskRecords[index] = { ...taskRecords[index], ...request.postDataJSON(), updated_at: new Date().toISOString() };
+        return route.fulfill({ json: taskRecords[index] });
+      }
+      if (request.method() === 'DELETE' && index >= 0) {
+        taskRecords.splice(index, 1);
+        return route.fulfill({ status: 204 });
+      }
+    }
+    if (path.endsWith(`/studio/${echoId}/memories`)) {
+      if (request.method() === 'GET') return route.fulfill({ json: memoryRecords });
+      if (request.method() === 'POST') {
+        const memory = { ...request.postDataJSON(), id: `memory-${memoryRecords.length + 1}` };
+        memoryRecords.push(memory);
+        return route.fulfill({ status: 201, json: memory });
+      }
+    }
+    if (path.includes(`/studio/${echoId}/memories/`)) {
+      const memoryId = path.split('/').pop() || '';
+      const index = memoryRecords.findIndex(memory => memory.id === memoryId);
+      if (request.method() === 'PATCH' && index >= 0) {
+        memoryRecords[index] = { ...memoryRecords[index], ...request.postDataJSON() };
+        return route.fulfill({ json: memoryRecords[index] });
+      }
+      if (request.method() === 'DELETE' && index >= 0) {
+        memoryRecords.splice(index, 1);
+        return route.fulfill({ status: 204 });
+      }
+    }
+    if (path.includes(`/studio/${echoId}/`)) {
+      return route.fulfill({ json: [] });
     }
     return route.fulfill({ status: 404, json: { detail: 'Unmocked API endpoint in browser test' } });
   });
 });
 
-test('shows a concise Live Studio and exposes ECHO chat only for the ECHO voice mode', async ({ page }) => {
-  await page.goto('/meeting', { waitUntil: 'domcontentloaded' });
+test('dashboard opens a private ECHO chat with the question ready for review', async ({ page }) => {
+  await page.goto('/dashboard', { waitUntil: 'domcontentloaded' });
 
-  await expect(page.getByRole('heading', { name: 'Live Studio' })).toBeVisible();
-  await expect(page.getByText('Advanced settings & diagnostics')).toBeVisible();
-  await expect(page.locator('.studio-advanced-settings')).not.toHaveAttribute('open', '');
+  await expect(page.getByRole('heading', { name: 'Good morning, Test.' })).toBeVisible();
+  await page.getByLabel('Message ECHO').fill('What should I focus on today?');
+  await page.getByRole('button', { name: 'Start Chat' }).click();
 
-  await page.getByLabel('Speaking mode').selectOption('echo');
-  await expect(page.getByRole('heading', { name: 'Talk with ECHO' })).toBeVisible();
-  await expect(page.getByPlaceholder('Ask your ECHO a question…')).toBeDisabled();
-  await expect(page.getByRole('button', { name: 'Start ECHO voice' })).toBeEnabled();
-  await expect(page.getByText('Original microphone passthrough is off.')).toBeVisible();
+  await expect(page).toHaveURL(new RegExp(`/chat\\?echoId=${echoId}`));
+  const message = page.getByRole('textbox', { name: 'Message' });
+  await expect(message).toHaveValue('What should I focus on today?');
+  await page.getByRole('button', { name: 'Send' }).click();
+  await expect(page.getByText('This is a private ECHO response.')).toBeVisible();
 });
 
-test('keeps provider-managed FULL and Tavus conversations distinct from ECHO chat', async ({ page }) => {
+test('ECHO Brain opens owner-controlled knowledge without avatar controls', async ({ page }) => {
+  await page.goto('/brain', { waitUntil: 'domcontentloaded' });
+
+  await expect(page.getByRole('heading', { name: 'ECHO Brain' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Teach your ECHO' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Review and organize' })).toBeVisible();
+  await expect(page.getByText('Avatar Studio')).toHaveCount(0);
+});
+
+test('knowledge is saved with its category and can be searched', async ({ page }) => {
+  await page.goto('/brain', { waitUntil: 'domcontentloaded' });
+
+  await page.getByLabel('Memory title').fill('Career direction');
+  await page.getByLabel('Information').fill('I want to build accessible software.');
+  await page.locator('.echo-memory-create select').first().selectOption('career');
+  await page.getByRole('button', { name: 'Save knowledge' }).click();
+
+  await expect(page.getByText('Career direction')).toBeVisible();
+  const memoryCard = page.locator('.echo-memory-item').filter({ hasText: 'Career direction' });
+  await expect(memoryCard).toContainText('Career');
+  await page.getByLabel('Search knowledge').fill('accessible software');
+  await expect(page.getByText('Career direction')).toBeVisible();
+  expect(memoryRecords[0]?.category).toBe('career');
+});
+
+test('tasks are created and completed through the persistent API workflow', async ({ page }) => {
+  await page.goto('/tasks', { waitUntil: 'domcontentloaded' });
+  await page.getByLabel('Task', { exact: true }).fill('Review the project brief');
+  await page.getByLabel('Priority').selectOption('high');
+  await page.getByRole('button', { name: 'Add task' }).click();
+
+  await expect(page.getByText('Review the project brief')).toBeVisible();
+  expect(taskRecords[0]?.priority).toBe('high');
+  await page.getByRole('button', { name: 'Complete Review the project brief' }).click();
+  await page.getByRole('button', { name: 'Completed' }).click();
+  await expect(page.getByText('Review the project brief')).toBeVisible();
+  expect(taskRecords[0]?.completed).toBe(true);
+});
+
+test('workspace integrations show an unavailable state when APIs are absent', async ({ page }) => {
+  await page.goto('/workspace?tab=email', { waitUntil: 'domcontentloaded' });
+  await expect(page.getByRole('heading', { name: 'Email' })).toBeVisible();
+  await expect(page.getByText('No live actions available')).toBeVisible();
+  await expect(page.getByText('No account is shown as connected.')).toBeVisible();
+});
+
+test('core pages fit mobile, tablet, and desktop widths; mobile navigation is keyboard-dismissible', async ({ page }) => {
+  for (const width of [390, 768, 1280]) {
+    await page.setViewportSize({ width, height: 844 });
+    for (const path of ['/dashboard', '/chat', '/brain', '/tasks', '/workspace']) {
+      await page.goto(path, { waitUntil: 'domcontentloaded' });
+      await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    }
+  }
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/dashboard', { waitUntil: 'domcontentloaded' });
+  const menuButton = page.getByRole('button', { name: 'Open menu' });
+  await menuButton.click();
+  await expect(page.getByRole('dialog', { name: 'Application sidebar' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('button', { name: 'Open menu' })).toHaveAttribute('aria-expanded', 'false');
+  await expect(page.getByRole('button', { name: 'Open menu' })).toBeFocused();
+});
+
+test('theme preference persists after navigating to another workspace page', async ({ page }) => {
+  await page.goto('/dashboard', { waitUntil: 'domcontentloaded' });
+  await page.getByRole('button', { name: 'Switch to light theme' }).click();
+  await expect.poll(() => page.locator('html').getAttribute('data-theme')).toBe('light');
+  await page.goto('/tasks', { waitUntil: 'domcontentloaded' });
+  await expect.poll(() => page.locator('html').getAttribute('data-theme')).toBe('light');
+});
+
+test('settings account export and sign-out controls use their real API workflows', async ({ page }) => {
+  await page.goto('/settings', { waitUntil: 'domcontentloaded' });
+  await expect(page.getByRole('heading', { name: 'Settings' })).toBeVisible();
+  await page.getByRole('button', { name: 'Download account data' }).click();
+  await expect(page.getByRole('status')).toContainText('Your account export was downloaded.');
+
+  await page.locator('.echo-account-menu summary').click();
+  await page.getByRole('button', { name: 'Sign out' }).click();
+  await expect(page).toHaveURL(/\/login$/);
+});
+
+test('legacy avatar and World URLs lead to the simplified assistant experience', async ({ page }) => {
+  await page.goto('/avatar-lab', { waitUntil: 'domcontentloaded' });
+  await expect(page).toHaveURL(/\/dashboard$/);
+
+  await page.goto('/world', { waitUntil: 'domcontentloaded' });
+  await expect(page).toHaveURL(/\/dashboard$/);
+
   await page.goto('/meeting', { waitUntil: 'domcontentloaded' });
-
-  await page.getByLabel('Speaking mode').selectOption('full');
-  await expect(page.getByRole('heading', { name: 'Talk with ECHO' })).toHaveCount(0);
-  await expect(page.getByText('LiveAvatar FULL handles speech recognition, conversation and voice.')).toBeVisible();
-
-  await page.getByLabel('Speaking mode').selectOption('tavus');
-  await expect(page.getByText("Tavus runs the configured PAL's AI conversation.")).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Start Tavus AI' })).toBeDisabled();
-  await expect(page.getByText(/Tavus PAL is unavailable/)).toBeVisible();
+  await expect(page).toHaveURL(/\/dashboard$/);
 });

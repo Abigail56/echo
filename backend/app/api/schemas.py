@@ -1,4 +1,5 @@
 from uuid import UUID
+from typing import Literal
 from pydantic import BaseModel, EmailStr, Field, ConfigDict
 
 class Register(BaseModel):
@@ -16,6 +17,7 @@ class UserOut(BaseModel):
 class EchoCreate(BaseModel):
     handle: str = Field(pattern=r"^[a-z0-9-]{3,40}$")
     name: str = Field(min_length=2, max_length=80)
+    local_avatar_id: Literal["daniel", "emily", "alex"] = "alex"
     tagline: str = Field(default="", max_length=180)
     personality: str = Field(default="Friendly, helpful and professional", max_length=500)
     private_knowledge: str = Field(default="", max_length=12000)
@@ -26,6 +28,7 @@ class EchoCreate(BaseModel):
 class EchoUpdate(BaseModel):
     handle: str | None = Field(default=None, pattern=r"^[a-z0-9-]{3,40}$")
     name: str | None = Field(default=None, min_length=2, max_length=80)
+    local_avatar_id: Literal["daniel", "emily", "alex"] | None = None
     tagline: str | None = Field(default=None, max_length=180)
     personality: str | None = Field(default=None, max_length=500)
     private_knowledge: str | None = Field(default=None, max_length=12000)
@@ -50,6 +53,7 @@ class ChatMessage(BaseModel):
 class ChatRequest(BaseModel):
     message: str = Field(min_length=1, max_length=2000)
     history: list[ChatMessage] = Field(default_factory=list, max_length=12)
+    engine: Literal["default", "local"] = "default"
 class KnowledgeSourceOut(BaseModel):
     id: UUID
     title: str

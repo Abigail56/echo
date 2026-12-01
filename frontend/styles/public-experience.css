@@ -73,6 +73,10 @@
 .echo-auth-form label { display: grid; gap: 8px; font-size: .79rem; color: #d5cee3; }
 .echo-auth-form input { display: block; width: 100%; min-height: 49px; padding: 0 14px; border: 1px solid #c5b4e052; border-radius: 9px; outline: none; background: #0d0e1b; color: white; }
 .echo-auth-form input:focus-visible { outline: 2px solid #ac92ef; outline-offset: 1px; }
+.password-input-wrap { position: relative; }
+.echo-auth-form .password-input-wrap input { padding-right: 72px; }
+.echo-auth-form .password-toggle { position: absolute; top: 50%; right: 8px; width: auto; min-height: 36px; padding: 0 10px; border: 0; border-radius: 6px; background: transparent; color: #d8baff; font: inherit; transform: translateY(-50%); cursor: pointer; }
+.echo-auth-form .password-toggle:focus-visible { outline: 2px solid #ac92ef; outline-offset: 2px; }
 .echo-auth-form .button { width: 100%; border-radius: 9px; }
 .echo-auth-foot { text-align: center; }
 .echo-auth-foot a { color: #d8baff; text-decoration: underline; text-underline-offset: 3px; }

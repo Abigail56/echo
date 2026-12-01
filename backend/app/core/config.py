@@ -7,10 +7,18 @@ class Settings(BaseSettings):
     FRONTEND_URL: str = "http://localhost:3000"
     FRONTEND_ORIGINS: str = ""
     COOKIE_SECURE: bool = False
+    SMTP_HOST: str = ""
+    SMTP_PORT: int = 587
+    SMTP_USERNAME: str = ""
+    SMTP_PASSWORD: str = ""
+    SMTP_FROM: str = ""
+    SMTP_USE_SSL: bool = False
     AI_API_KEY: str = ""
     AI_BASE_URL: str = "https://api.openai.com/v1"
     AI_MODEL: str = "gpt-4.1-mini"
-    AVATAR_PROVIDER: str = "liveavatar"
+    AI_LOCAL_FALLBACK_URL: str = ""
+    AI_LOCAL_FALLBACK_MODEL: str = "qwen2.5:1.5b"
+    AVATAR_PROVIDER: str = "local"
     LIVEAVATAR_API_KEY: str = ""
     LIVEAVATAR_DEFAULT_AVATAR_ID: str = ""
     LIVEAVATAR_ENABLED: bool = True
@@ -62,3 +70,32 @@ class Settings(BaseSettings):
 
 @lru_cache
 def settings(): return Settings()
+
+
+_LOCAL_DEVELOPMENT_ORIGINS = frozenset({
+    "http://localhost:3000",
+    "http://127.0.0.1:3000",
+})
+
+
+def allowed_frontend_origins() -> set[str]:
+    config = settings()
+    origins = {
+        origin.strip().rstrip("/")
+        for origin in [config.FRONTEND_URL, *config.FRONTEND_ORIGINS.split(",")]
+        if origin.strip()
+    }
+    if config.APP_ENV.lower() in {"development", "test"}:
+        origins.update(_LOCAL_DEVELOPMENT_ORIGINS)
+    return origins
+
+
+def secure_cookie_for_origin(origin: str | None) -> bool:
+    config = settings()
+    if (
+        config.COOKIE_SECURE
+        and config.APP_ENV.lower() in {"development", "test"}
+        and origin in _LOCAL_DEVELOPMENT_ORIGINS
+    ):
+        return False
+    return config.COOKIE_SECURE

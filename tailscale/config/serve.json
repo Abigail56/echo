@@ -15,5 +15,8 @@
         }
       }
     }
+  },
+  "AllowFunnel": {
+    "echo-studio-app.tail084665.ts.net:443": true
   }
 }

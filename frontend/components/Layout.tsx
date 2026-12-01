@@ -1,86 +1,219 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/router';
 import { auth } from '../lib/api';
 
+type IconName = 'home' | 'chat' | 'brain' | 'tasks' | 'workspace' | 'person' | 'bell' | 'settings' | 'plus' | 'collapse' | 'chevron';
+
+function Icon({ name }: { name: IconName }) {
+  const paths: Record<IconName, ReactNode> = {
+    home: <><path d="m3 10 9-7 9 7" /><path d="M5 9v11h14V9M9 20v-6h6v6" /></>,
+    chat: <><path d="M20 11.5a7.5 7.5 0 0 1-7.5 7.5H5l-2 2v-6a7.5 7.5 0 1 1 17-3.5Z" /><path d="M8 11h8M8 14h5" /></>,
+    brain: <><path d="M12 4a3 3 0 0 0-5.8 1.1A3.5 3.5 0 0 0 4 11a3.5 3.5 0 0 0 2.2 6.1A3 3 0 0 0 12 19Z" /><path d="M12 4a3 3 0 0 1 5.8 1.1A3.5 3.5 0 0 1 20 11a3.5 3.5 0 0 1-2.2 6.1A3 3 0 0 1 12 19ZM8 9h4m-4 5h4m4-5h-4m4 5h-4" /></>,
+    tasks: <><path d="m5 12 4 4L19 6" /><path d="M20 12v7H4V5h11" /></>,
+    workspace: <><path d="M3 7.5A1.5 1.5 0 0 1 4.5 6H10l2 2h7.5A1.5 1.5 0 0 1 21 9.5v9a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 18.5Z" /></>,
+    person: <><circle cx="12" cy="8" r="3.3" /><path d="M5 20a7 7 0 0 1 14 0" /><path d="M18 5h3m-1.5-1.5v3" /></>,
+    bell: <><path d="M18 9a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9" /><path d="M10 21h4" /></>,
+    settings: <><circle cx="12" cy="12" r="3" /><path d="m19.4 15 .1.1 1.4 1.1-1.4 2.4-1.7-.7a8 8 0 0 1-1.6.9l-.3 1.8h-2.8l-.3-1.8a8 8 0 0 1-1.6-.9l-1.7.7-1.4-2.4 1.4-1.1a7 7 0 0 1 0-1.9l-1.4-1.1 1.4-2.4 1.7.7a8 8 0 0 1 1.6-.9l.3-1.8h2.8l.3 1.8a8 8 0 0 1 1.6.9l1.7-.7 1.4 2.4-1.4 1.1a7 7 0 0 1 0 1.9Z" /></>,
+    plus: <><path d="M12 5v14M5 12h14" /></>,
+    collapse: <><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M9 4v16m5-11 3 3-3 3" /></>,
+    chevron: <path d="m9 18 6-6-6-6" />,
+  };
+  return <svg className="echo-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{paths[name]}</svg>;
+}
+
 function BrandMark() {
-  return <svg className="brand-mark" viewBox="0 0 42 42" aria-hidden="true">
-    <path d="M7 9h28M7 21h20M7 33h28" />
-    <path d="M27 21c7 0 8-12 1-12M21 21c-7 0-8 12-1 12" />
-  </svg>;
+  return <span className="echo-brand-mark" aria-hidden="true">E</span>;
 }
 
-function NavLink({ href, children, number, active, onClick }: {
-  href: string;
-  children: React.ReactNode;
-  number: string;
-  active: boolean;
-  onClick?: () => void;
-}) {
-  return <Link href={href} className={`side-link ${active ? 'is-active' : ''}`} aria-current={active ? 'page' : undefined} onClick={onClick}>
-    <span className="side-link-number">{number}</span><span>{children}</span>
-  </Link>;
+const navigation: Array<{ href: string; label: string; icon: IconName }> = [
+  { href: '/dashboard', label: 'Dashboard', icon: 'home' },
+  { href: '/chat', label: 'Chat', icon: 'chat' },
+  { href: '/brain', label: 'ECHO Brain', icon: 'brain' },
+  { href: '/tasks', label: 'Tasks', icon: 'tasks' },
+  { href: '/workspace', label: 'Workspace', icon: 'workspace' },
+  { href: '/representative', label: 'My Representative', icon: 'person' },
+  { href: '/notifications', label: 'Notifications', icon: 'bell' },
+];
+
+function pageTitle(path: string): string {
+  if (path === '/dashboard') return 'Dashboard';
+  if (path.startsWith('/dashboard/')) return 'My Representative';
+  if (path === '/chat') return 'Chat';
+  if (path === '/brain') return 'ECHO Brain';
+  if (path === '/tasks') return 'Tasks';
+  if (path === '/workspace') return 'Workspace';
+  if (path === '/representative' || path === '/creator') return 'My Representative';
+  if (path === '/notifications') return 'Notifications';
+  if (path === '/settings' || path === '/billing') return 'Settings';
+  return 'Your workspace';
 }
 
-export default function Layout({ children, loggedIn = false }: { children: React.ReactNode; loggedIn?: boolean }) {
+function isActive(path: string, href: string): boolean {
+  if (href === '/dashboard') return path === '/dashboard';
+  if (href === '/representative') return path === '/representative' || path === '/creator' || path.startsWith('/dashboard/');
+  return path === href || path.startsWith(`${href}/`);
+}
+
+export default function Layout({ children, loggedIn = false }: { children: ReactNode; loggedIn?: boolean }) {
   const router = useRouter();
+  const sidebarRef = useRef<HTMLElement>(null);
+  const mobileToggleRef = useRef<HTMLButtonElement>(null);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [theme, setTheme] = useState<'dark' | 'light'>('dark');
+  const [themeNotice, setThemeNotice] = useState('');
+  const [logoutError, setLogoutError] = useState('');
+  const [signingOut, setSigningOut] = useState(false);
   const currentPath = router.asPath.split('?')[0];
-  const worldActive = currentPath.startsWith('/world') || currentPath.startsWith('/e/');
-  const studioActive = currentPath.startsWith('/dashboard') || currentPath.startsWith('/creator') ||
-    currentPath.startsWith('/avatar-lab') || currentPath.startsWith('/meeting');
+
+  useEffect(() => {
+    if (!loggedIn) {
+      delete document.documentElement.dataset.theme;
+      return;
+    }
+    let preference: string | null = null;
+    try {
+      preference = window.localStorage.getItem('echo-theme');
+    } catch {
+      setThemeNotice('Theme preference will last for this visit only because browser storage is unavailable.');
+    }
+    const nextTheme = preference === 'light' ? 'light' : 'dark';
+    setTheme(nextTheme);
+    document.documentElement.dataset.theme = nextTheme;
+  }, [loggedIn]);
+
+  useEffect(() => {
+    if (!menuOpen) return;
+    const focusable = sidebarRef.current?.querySelectorAll<HTMLElement>('a[href], button:not(:disabled)');
+    focusable?.[0]?.focus();
+    function manageDrawerKeys(event: KeyboardEvent) {
+      if (event.key === 'Escape') {
+        setMenuOpen(false);
+        mobileToggleRef.current?.focus();
+        return;
+      }
+      if (event.key !== 'Tab' || !focusable?.length) return;
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
+      }
+    }
+    window.addEventListener('keydown', manageDrawerKeys);
+    return () => window.removeEventListener('keydown', manageDrawerKeys);
+  }, [menuOpen]);
+
+  useEffect(() => {
+    setMenuOpen(false);
+  }, [router.asPath]);
+
+  function toggleTheme() {
+    const nextTheme = theme === 'dark' ? 'light' : 'dark';
+    setTheme(nextTheme);
+    document.documentElement.dataset.theme = nextTheme;
+    setThemeNotice('');
+    try {
+      window.localStorage.setItem('echo-theme', nextTheme);
+    } catch {
+      setThemeNotice('Theme changed for this visit, but could not be saved in browser storage.');
+    }
+  }
+
+  async function signOut() {
+    if (signingOut) return;
+    setLogoutError('');
+    setSigningOut(true);
+    try {
+      await auth.logout();
+      await router.push('/login');
+    } catch (cause) {
+      setLogoutError(cause instanceof Error ? cause.message : 'Could not sign out. Please try again.');
+    } finally {
+      setSigningOut(false);
+    }
+  }
 
   if (!loggedIn) {
     return <div className="shell public-shell">
       <header className="public-header">
         <Link href="/" className="brand-lockup" aria-label="ECHO home"><BrandMark /><span>ECHO</span></Link>
         <nav className="public-nav" aria-label="Main navigation">
-          <Link href="/#presence">The presence layer</Link>
-          <Link href="/world">ECHO World</Link>
+          <Link href="/#presence">How ECHO works</Link>
           <Link href="/login">Sign in</Link>
-          <Link className="button button-outline small" href="/register">Enter ECHO <span aria-hidden="true">↗</span></Link>
+          <Link className="button button-outline small" href="/register">Get started <span aria-hidden="true">↗</span></Link>
         </nav>
       </header>
       {children}
       <footer className="public-footer">
-        <span>Independent intelligence. Human by design.</span>
-        <span>Portrait photography via <a href="https://unsplash.com/license" target="_blank" rel="noreferrer">Unsplash License</a></span>
+        <span>ECHO · Your AI. Your Knowledge. Your Everyday Assistant.</span>
+        <span>Private by default. Directed by you.</span>
       </footer>
     </div>;
   }
 
-  return <div className={`shell workspace-shell ${menuOpen ? 'menu-open' : ''}`}>
-    <aside className="workspace-sidebar">
-      <Link href="/dashboard" className="brand-lockup" aria-label="ECHO Studio home"><BrandMark /><span>ECHO</span></Link>
-      <div className="workspace-label"><span className="live-indicator" /> PERSONAL INTELLIGENCE</div>
-      <nav className="sidebar-nav" aria-label="Workspace navigation">
-        <p className="nav-section-label">STUDIO</p>
-        <NavLink href="/dashboard" number="01" active={currentPath === '/dashboard' || currentPath.startsWith('/dashboard/') } onClick={() => setMenuOpen(false)}>Home</NavLink>
-        <NavLink href="/creator" number="02" active={currentPath === '/creator'} onClick={() => setMenuOpen(false)}>My ECHO</NavLink>
-        <NavLink href="/avatar-lab" number="03" active={currentPath === '/avatar-lab'} onClick={() => setMenuOpen(false)}>My Avatar</NavLink>
-        <NavLink href="/meeting" number="04" active={currentPath === '/meeting'} onClick={() => setMenuOpen(false)}>Live Studio</NavLink>
-        <p className="nav-section-label nav-section-world">COMMUNITY</p>
-        <NavLink href="/world" number="05" active={worldActive} onClick={() => setMenuOpen(false)}>ECHO World</NavLink>
-      </nav>
-      <div className="sidebar-bottom">
-        <Link href="/billing" className={`side-link ${currentPath === '/billing' ? 'is-active' : ''}`} onClick={() => setMenuOpen(false)}>
-          <span className="side-link-number">08</span><span>Account & usage</span>
+  return <div className={`shell workspace-shell echo-shell ${menuOpen ? 'menu-open' : ''} ${sidebarCollapsed ? 'sidebar-collapsed' : ''}`}>
+    <aside ref={sidebarRef} className={`workspace-sidebar echo-sidebar ${sidebarCollapsed ? 'is-collapsed' : ''}`} id="echo-sidebar" aria-label="Application sidebar" role={menuOpen ? 'dialog' : undefined} aria-modal={menuOpen ? true : undefined}>
+      <div className="echo-sidebar-top">
+        <Link href="/dashboard" className="echo-brand" aria-label="ECHO dashboard">
+          <BrandMark /><span className="echo-brand-name">ECHO</span>
         </Link>
-        <div className="sidebar-note"><span>YOUR DIGITAL PRESENCE</span><strong>Always yours to direct.</strong></div>
-        <button className="logout-button" onClick={async () => { await auth.logout(); router.push('/login'); }}>Sign out <span aria-hidden="true">↗</span></button>
+        <button className="echo-collapse-button" type="button" aria-label={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'} aria-expanded={!sidebarCollapsed} onClick={() => setSidebarCollapsed(value => !value)}>
+          <Icon name="collapse" />
+        </button>
+      </div>
+      <Link href="/chat" className="echo-new-chat" title="Start a message with ECHO" onClick={() => setMenuOpen(false)}>
+        <Icon name="plus" /><span className="echo-link-text">New Chat</span>
+      </Link>
+      <nav className="sidebar-nav echo-navigation" aria-label="Workspace navigation">
+        <p className="echo-nav-label">YOUR WORKSPACE</p>
+        {navigation.map(item => <Link
+          key={item.href}
+          href={item.href}
+          className={`side-link echo-nav-link ${isActive(currentPath, item.href) ? 'is-active' : ''}`}
+          aria-current={isActive(currentPath, item.href) ? 'page' : undefined}
+          title={sidebarCollapsed ? item.label : undefined}
+          onClick={() => setMenuOpen(false)}
+        >
+          <Icon name={item.icon} /><span className="echo-link-text">{item.label}</span>
+        </Link>)}
+      </nav>
+      <div className="echo-sidebar-bottom">
+        <Link href="/settings" className={`side-link echo-nav-link ${currentPath === '/settings' || currentPath === '/billing' ? 'is-active' : ''}`} aria-current={currentPath === '/settings' || currentPath === '/billing' ? 'page' : undefined} title={sidebarCollapsed ? 'Settings' : undefined} onClick={() => setMenuOpen(false)}>
+          <Icon name="settings" /><span className="echo-link-text">Settings</span>
+        </Link>
+        {!sidebarCollapsed ? <div className="echo-sidebar-note"><span>YOUR AI, YOUR RULES</span><strong>Knowledge stays in your control.</strong></div> : null}
       </div>
     </aside>
     {menuOpen ? <button className="sidebar-scrim" aria-label="Close navigation" onClick={() => setMenuOpen(false)} /> : null}
-    <div className="workspace-main">
-      <header className="workspace-topbar">
-        <button className="mobile-menu-button" type="button" aria-label={menuOpen ? 'Close menu' : 'Open menu'} aria-expanded={menuOpen} onClick={() => setMenuOpen(open => !open)}>
+    <div className="workspace-main echo-workspace-main">
+      <header className="workspace-topbar echo-topbar">
+        <button ref={mobileToggleRef} className="mobile-menu-button echo-mobile-menu" type="button" aria-label={menuOpen ? 'Close menu' : 'Open menu'} aria-expanded={menuOpen} aria-controls="echo-sidebar" onClick={() => setMenuOpen(open => !open)}>
           <span /><span />
         </button>
-        <div className="workspace-breadcrumb"><span>ECHO</span><i>/</i><span>{worldActive ? 'WORLD' : studioActive ? 'STUDIO' : 'ACCOUNT'}</span></div>
-        <Link className="button button-outline small workspace-cta" href="/creator">Create ECHO <span aria-hidden="true">↗</span></Link>
+        <div className="echo-page-title"><span>ECHO</span><Icon name="chevron" /><strong>{pageTitle(currentPath)}</strong></div>
+        <div className="echo-header-actions">
+          <button className="echo-theme-button" type="button" onClick={toggleTheme} aria-label={`Switch to ${theme === 'dark' ? 'light' : 'dark'} theme`} aria-pressed={theme === 'light'}>
+            <span aria-hidden="true">{theme === 'dark' ? '☼' : '◐'}</span><span className="echo-theme-label">{theme === 'dark' ? 'Light' : 'Dark'}</span>
+          </button>
+          <details className="echo-account-menu">
+            <summary aria-label="Account menu"><span className="echo-account-avatar"><Icon name="person" /></span><span className="echo-account-label">Account</span></summary>
+            <div className="echo-account-popover">
+              <Link href="/settings">Account settings</Link>
+              <Link href="/billing">Plans &amp; usage</Link>
+              <button type="button" disabled={signingOut} onClick={() => void signOut()}>{signingOut ? 'Signing out…' : 'Sign out'}</button>
+            </div>
+          </details>
+        </div>
       </header>
+      {themeNotice ? <p className="echo-shell-notice" role="status">{themeNotice}</p> : null}
+      {logoutError ? <p className="echo-shell-error" role="alert">{logoutError}</p> : null}
       {children}
-      <footer className="workspace-footer"><span>ECHO · Personal intelligence, human by design</span><span>AI identities disclose their nature. You remain in control.</span></footer>
+      <footer className="workspace-footer echo-footer"><span>ECHO · Your AI. Your Knowledge. Your Everyday Assistant.</span><span>Private by default · Always under your control.</span></footer>
     </div>
   </div>;
 }

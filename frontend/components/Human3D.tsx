@@ -3,6 +3,7 @@ import { OrbitControls, useGLTF } from '@react-three/drei';
 import { Component, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import * as THREE from 'three';
 import { clone } from 'three/addons/utils/SkeletonUtils.js';
+import type { LocalAvatarId } from '../types';
 
 export function supportsWebGL2(): boolean {
   const canvas = document.createElement('canvas');
@@ -64,7 +65,106 @@ function RealHuman({ talking, mouthOpen, url }: { talking: boolean; mouthOpen: n
   return <group ref={group} rotation={[0, Math.PI, 0]}><primitive object={model} /></group>;
 }
 
-function AvatarScene({ talking, mouthOpen, modelUrl }: { talking: boolean; mouthOpen: number; modelUrl?: string }) {
+const STARTER_PALETTES: Record<LocalAvatarId, { skin: string; hair: string; shirt: string }> = {
+  daniel: { skin: '#d8ad8e', hair: '#263347', shirt: '#346da3' },
+  emily: { skin: '#e8b99f', hair: '#573747', shirt: '#a95279' },
+  alex: { skin: '#d5b29d', hair: '#414b56', shirt: '#398d88' },
+};
+
+function StarterHuman({
+  talking,
+  mouthOpen,
+  localAvatarId,
+}: {
+  talking: boolean;
+  mouthOpen: number;
+  localAvatarId: LocalAvatarId;
+}) {
+  const group = useRef<THREE.Group>(null);
+  const mouth = useRef<THREE.Mesh>(null);
+  const palette = STARTER_PALETTES[localAvatarId];
+
+  useFrame(({ clock }, delta) => {
+    if (group.current) {
+      group.current.rotation.y = THREE.MathUtils.lerp(
+        group.current.rotation.y,
+        Math.sin(clock.elapsedTime * 0.32) * 0.07,
+        Math.min(1, delta * 1.5),
+      );
+      group.current.position.y = Math.sin(clock.elapsedTime * 1.1) * 0.012;
+    }
+    if (mouth.current) {
+      mouth.current.scale.y = THREE.MathUtils.lerp(
+        mouth.current.scale.y,
+        talking ? 0.035 + Math.min(1, mouthOpen) * 0.13 : 0.035,
+        Math.min(1, delta * 10),
+      );
+    }
+  });
+
+  return (
+    <group ref={group}>
+      <mesh position={[0, -1.02, 0]} castShadow>
+        <capsuleGeometry args={[0.53, 0.72, 8, 18]} />
+        <meshStandardMaterial color={palette.shirt} roughness={0.78} />
+      </mesh>
+      <mesh position={[0, -0.22, 0]} castShadow>
+        <cylinderGeometry args={[0.2, 0.22, 0.48, 24]} />
+        <meshStandardMaterial color={palette.skin} roughness={0.82} />
+      </mesh>
+      <mesh position={[0, 0.55, 0]} castShadow>
+        <sphereGeometry args={[0.72, 32, 24]} />
+        <meshStandardMaterial color={palette.skin} roughness={0.82} />
+      </mesh>
+      <mesh position={[0, 1.02, -0.04]} castShadow>
+        <sphereGeometry args={[0.73, 32, 20, 0, Math.PI * 2, 0, Math.PI * 0.43]} />
+        <meshStandardMaterial color={palette.hair} roughness={0.9} />
+      </mesh>
+      {localAvatarId === 'emily' ? <>
+        <mesh position={[-0.58, 0.45, -0.02]} scale={[0.2, 0.62, 0.53]} castShadow>
+          <sphereGeometry args={[1, 24, 20]} />
+          <meshStandardMaterial color={palette.hair} roughness={0.9} />
+        </mesh>
+        <mesh position={[0.58, 0.45, -0.02]} scale={[0.2, 0.62, 0.53]} castShadow>
+          <sphereGeometry args={[1, 24, 20]} />
+          <meshStandardMaterial color={palette.hair} roughness={0.9} />
+        </mesh>
+      </> : null}
+      {[-0.25, 0.25].map(x => (
+        <group key={x} position={[x, 0.66, 0.61]}>
+          <mesh>
+            <sphereGeometry args={[0.075, 16, 12]} />
+            <meshStandardMaterial color="#f8f6f1" roughness={0.55} />
+          </mesh>
+          <mesh position={[0, 0, 0.055]}>
+            <sphereGeometry args={[0.035, 12, 10]} />
+            <meshStandardMaterial color="#27333d" roughness={0.45} />
+          </mesh>
+        </group>
+      ))}
+      <mesh position={[0, 0.49, 0.69]} scale={[0.075, 0.12, 0.09]}>
+        <sphereGeometry args={[1, 16, 12]} />
+        <meshStandardMaterial color="#c59377" roughness={0.85} />
+      </mesh>
+      <mesh ref={mouth} position={[0, 0.28, 0.655]} scale={[1, 0.035, 1]}>
+        <sphereGeometry args={[0.16, 20, 12]} />
+        <meshStandardMaterial color="#6e3540" roughness={0.65} />
+      </mesh>
+    </group>
+  );
+}
+
+function AvatarScene({
+  talking,
+  mouthOpen,
+  modelUrl,
+  localAvatarId,
+}: {
+  talking: boolean;
+  mouthOpen: number;
+  modelUrl?: string;
+  localAvatarId: LocalAvatarId;
+}) {
   return (
     <Canvas
       shadows
@@ -78,7 +178,9 @@ function AvatarScene({ talking, mouthOpen, modelUrl }: { talking: boolean; mouth
       <directionalLight position={[3, 5, 4]} intensity={2.1} castShadow shadow-mapSize={[1024, 1024]} />
       <directionalLight position={[-3, 2, -1]} intensity={1.0} color="#b8a4ff" />
       <Suspense fallback={null}>
-        <RealHuman talking={talking} mouthOpen={mouthOpen} url={modelUrl || '/avatars/michelle.glb'} />
+        {modelUrl
+          ? <RealHuman talking={talking} mouthOpen={mouthOpen} url={modelUrl} />
+          : <StarterHuman talking={talking} mouthOpen={mouthOpen} localAvatarId={localAvatarId} />}
       </Suspense>
       <OrbitControls
         makeDefault
@@ -117,11 +219,13 @@ export default function Human3D({
   mouthOpen = 0,
   color = '#4dd9ec',
   modelUrl,
+  localAvatarId = 'alex',
 }: {
   talking?: boolean;
   mouthOpen?: number;
   color?: string;
   modelUrl?: string;
+  localAvatarId?: LocalAvatarId;
 }) {
   const [webglAvailable, setWebglAvailable] = useState<boolean | null>(null);
 
@@ -134,7 +238,7 @@ export default function Human3D({
   }
 
   if (!webglAvailable) {
-    // Keep microphone-driven feedback usable even when WebGL 2 is blocked by
+    // Keep speech-driven feedback usable even when WebGL 2 is blocked by
     // GPU settings, remote desktop environments or browser restrictions.
     const open = Math.min(1, Math.max(0, mouthOpen));
     return (
@@ -149,7 +253,7 @@ export default function Human3D({
         </div>
         <div className="human-avatar-fallback-caption">
           <strong>2D preview active</strong>
-          <span>Your microphone can animate this preview without WebGL. For an imported 3D GLB, enable hardware graphics acceleration and WebGL 2.</span>
+          <span>The preview reacts to ECHO's generated speech. For an imported 3D GLB, enable hardware graphics acceleration and WebGL 2.</span>
           <span className="human-avatar-fallback-details">3D rendering is unavailable in this browser session. Photorealistic video avatars require a separate provider connection.</span>
         </div>
       </div>
@@ -163,7 +267,12 @@ export default function Human3D({
       style={{ '--avatar-accent': color } as React.CSSProperties}
     >
       <AvatarSceneBoundary key={modelUrl || 'starter'}>
-        <AvatarScene talking={talking} mouthOpen={mouthOpen} modelUrl={modelUrl} />
+        <AvatarScene
+          talking={talking}
+          mouthOpen={mouthOpen}
+          modelUrl={modelUrl}
+          localAvatarId={localAvatarId}
+        />
       </AvatarSceneBoundary>
     </div>
   );

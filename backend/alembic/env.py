@@ -3,7 +3,7 @@ from alembic import context
 from sqlalchemy import engine_from_config, pool
 from sqlmodel import SQLModel
 from app.core.config import settings
-from app.models.entities import User, Echo, AvatarProfile, AvatarProviderAsset, AvatarLiveSession
+from app.models.entities import User, Echo, AvatarProfile, AvatarProviderAsset, AvatarLiveSession, Task
 config = context.config
 config.set_main_option("sqlalchemy.url", settings().DATABASE_URL.replace('%','%%'))
 target_metadata = SQLModel.metadata

@@ -14,11 +14,18 @@ class User(SQLModel, table=True):
     tavus_face_id: str | None = Field(default=None, max_length=64)
     created_at: datetime = Field(default_factory=now)
 
+class PasswordResetToken(SQLModel, table=True):
+    id: UUID = Field(default_factory=uuid4, primary_key=True)
+    user_id: UUID = Field(foreign_key="user.id", index=True)
+    token_hash: str = Field(max_length=64, unique=True, index=True)
+    expires_at: int
+
 class Echo(SQLModel, table=True):
     id: UUID = Field(default_factory=uuid4, primary_key=True)
     owner_id: UUID = Field(foreign_key="user.id", index=True)
     handle: str = Field(index=True, unique=True, max_length=40)
     name: str = Field(max_length=80)
+    local_avatar_id: str = Field(default="alex", max_length=16)
     tagline: str = Field(default="", max_length=180)
     personality: str = Field(default="Friendly, helpful and professional", max_length=500)
     private_knowledge: str = Field(default="")
@@ -47,7 +54,21 @@ class Memory(SQLModel, table=True):
     title: str = Field(max_length=120)
     content: str = Field(max_length=5000)
     visibility: str = Field(default="private", max_length=12)
+    category: str = Field(default="general", max_length=20)
     created_at: datetime = Field(default_factory=now)
+
+
+class Task(SQLModel, table=True):
+    id: UUID = Field(default_factory=uuid4, primary_key=True)
+    owner_id: UUID = Field(foreign_key="user.id", index=True)
+    title: str = Field(max_length=160)
+    description: str = Field(default="", max_length=2000)
+    due_at: datetime | None = None
+    priority: str = Field(default="normal", max_length=12)
+    completed: bool = Field(default=False)
+    created_at: datetime = Field(default_factory=now)
+    updated_at: datetime = Field(default_factory=now)
+
 
 class UploadedDocument(SQLModel, table=True):
     """Extracted text only; uploaded source bytes are not retained."""
@@ -162,5 +183,13 @@ class WorldRoom(SQLModel, table=True):
     id: UUID = Field(default_factory=uuid4, primary_key=True)
     owner_id: UUID = Field(foreign_key="user.id", index=True)
     name: str = Field(max_length=100)
-    access_code: str = Field(index=True, unique=True, max_length=20)
+    access_code: str = Field(index=True, unique=True, max_length=64)
+    created_at: datetime = Field(default_factory=now)
+
+
+class RoomMeetingNote(SQLModel, table=True):
+    id: UUID = Field(default_factory=uuid4, primary_key=True)
+    room_id: UUID = Field(foreign_key="worldroom.id", index=True)
+    owner_id: UUID = Field(foreign_key="user.id", index=True)
+    summary: str = Field(max_length=8000)
     created_at: datetime = Field(default_factory=now)

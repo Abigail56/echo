@@ -79,6 +79,14 @@ test('normalizes speech errors with nested details and HTTP status', async () =>
   assert.equal(error.message, 'Speech quota exceeded (HTTP 429)');
 });
 
+test('identifies unauthorized responses for protected pages', async () => {
+  const unauthorized = await api.apiResponseError(new Response('{"detail":"Not authenticated"}', { status: 401 }), 'Request failed');
+  const forbidden = await api.apiResponseError(new Response('{"detail":"Not allowed"}', { status: 403 }), 'Request failed');
+
+  assert.equal(api.isUnauthorizedError(unauthorized), true);
+  assert.equal(api.isUnauthorizedError(forbidden), false);
+});
+
 test('plays the subscribed avatar audio without muting its output', async () => {
   let playCalled = false;
   const audio = {

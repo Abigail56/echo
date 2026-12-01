@@ -16,10 +16,18 @@ class MemoryIn(BaseModel):
     title: str = Field(min_length=2, max_length=120)
     content: str = Field(min_length=2, max_length=5000)
     visibility: str = Field(default="private", pattern="^(private|public)$")
+    category: str = Field(
+        default="about_me",
+        pattern="^(about_me|education|career|projects|preferences|goals|business|instructions|general)$",
+    )
 class MemoryUpdate(BaseModel):
     title: str | None = Field(default=None, min_length=2, max_length=120)
     content: str | None = Field(default=None, min_length=2, max_length=5000)
     visibility: str | None = Field(default=None, pattern="^(private|public)$")
+    category: str | None = Field(
+        default=None,
+        pattern="^(about_me|education|career|projects|preferences|goals|business|instructions|general)$",
+    )
 
 class DocumentVisibilityUpdate(BaseModel):
     visibility: str = Field(pattern="^(private|public)$")

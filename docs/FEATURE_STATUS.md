@@ -1,4 +1,26 @@
-# Feature acceptance status
+# ECHO personal assistant feature acceptance status
+
+## Active personal assistant
+
+| Capability | Status |
+|---|---|
+| User accounts and ECHO profiles | Existing authentication and profile APIs retained; live sign-in was not part of mocked browser tests |
+| Private owner chat and saved conversation history | Active; real backend path retained and covered by mocked browser smoke test |
+| Owner-controlled memories, categories, and visibility | Active in ECHO Brain; category create/edit behavior covered by backend tests |
+| Knowledge-document management | Active import and review; extracted sections are retained, not source-file bytes |
+| Tasks | Active owner-scoped create, edit, complete, delete, and account export workflows |
+| Dashboard and responsive workspace shell | Active; mobile, tablet, desktop widths and keyboard drawer behavior covered by browser smoke tests |
+| Workspace email, calendar, and connected apps | Unavailable; UI explicitly states no live actions or connected accounts |
+| My Representative | Profile configuration and public preview are active; inquiry management is unavailable |
+| Notifications | Unavailable; no notification backend is represented as active |
+| Settings | Password reset request, appearance preference, and account export are available; account deletion is not |
+| Production readiness | Not ready for public paid use; account deletion, billing, monitoring, and formal security review remain |
+
+Avatar, meeting, and ECHO World UI are not active in this release. Their provider configuration, backend integrations, migrations, and existing records are retained; legacy entry points redirect away from the assistant experience.
+
+## Legacy digital-human implementation inventory (inactive)
+
+The details below describe retained legacy code, not active ECHO assistant workflows. Legacy routes redirect to `/dashboard`; no avatar provider or 3D renderer is required for chat, knowledge, or tasks.
 
 | Capability | Status |
 |---|---|
@@ -16,7 +38,7 @@
 | ECHO World voice | Direct WebRTC mesh for authorized immersive room participants; no TURN relay or spatial audio |
 | Subscription charging | Not implemented |
 
-## Avatar voice and LiveAvatar controls
+### Avatar voice and LiveAvatar controls
 
 - **Video avatars:** The FastAPI backend keeps `LIVEAVATAR_API_KEY` private, validates provider authentication, retrieves public/account avatars and creates user-scoped sessions. The Next.js Pages Router uses the official `@heygen/liveavatar-web-sdk` for FULL and LiveKit/WebSocket media for LITE. Users can preview provider media, select/save avatars, and switch between available avatars. Provider authentication is not proof of a real session stream; live video delivery requires a successful external provider session and has not been asserted unless actually observed.
 - **Configured library:** All six `LIVEAVATAR_AVATAR_n_ID`, `_VOICE_ID`, and `_MODEL` settings are associated by slot and passed to the backend. Unsupported managed LLM models are rejected. `LIVEAVATAR_DEFAULT_AVATAR_ID` remains only the fallback when the user has not selected an avatar. The Wayne sandbox avatar is the only supported avatar while `LIVEAVATAR_SANDBOX=true`; configured avatars require a deliberate switch to production mode and consume provider credits.

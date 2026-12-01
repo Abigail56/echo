@@ -1,9 +1,11 @@
 import { useState, type FormEvent } from 'react';
-import { importKnowledgeDocument } from '../lib/api';
+import { useRouter } from 'next/router';
+import { importKnowledgeDocument, isUnauthorizedError } from '../lib/api';
 
 const MAX_FILE_SIZE = 2 * 1024 * 1024;
 
-export default function DocumentImport({ echoId, onImported }: { echoId: string; onImported: () => Promise<void> | void }) {
+export default function DocumentImport({ echoId, onImported }: { echoId: string; onImported: () => Promise<unknown> | void }) {
+  const router = useRouter();
   const [file, setFile] = useState<File | null>(null);
   const [visibility, setVisibility] = useState<'private' | 'public'>('private');
   const [confirmPublic, setConfirmPublic] = useState(false);
@@ -29,7 +31,11 @@ export default function DocumentImport({ echoId, onImported }: { echoId: string;
       if (input) input.value = '';
       await onImported();
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Document import failed.');
+      if (isUnauthorizedError(cause)) {
+        void router.replace('/login');
+      } else {
+        setError(cause instanceof Error ? cause.message : 'Document import failed.');
+      }
     } finally {
       setBusy(false);
     }

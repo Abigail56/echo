@@ -1,7 +1,7 @@
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
-from app.core.config import settings
+from app.core.config import allowed_frontend_origins, settings
 from app.core.origins import configured_frontend_origins
 from app.api.routes import router
 from app.api.world import router as world_router
@@ -9,9 +9,13 @@ from app.api.immersive import router as immersive_router
 from app.api.avatar import router as avatar_router
 from app.api.live_avatar import router as live_avatar_router
 from app.api.documents import router as document_router
+from app.api.tasks import router as tasks_router
 
 app = FastAPI(title="ECHO API", version="0.1.0")
-frontend_origins = configured_frontend_origins(settings().FRONTEND_URL, settings().FRONTEND_ORIGINS)
+frontend_origins = tuple(dict.fromkeys((
+    *configured_frontend_origins(settings().FRONTEND_URL, settings().FRONTEND_ORIGINS),
+    *sorted(allowed_frontend_origins()),
+)))
 app.add_middleware(CORSMiddleware, allow_origins=list(frontend_origins), allow_credentials=True,
     allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"], allow_headers=["Content-Type"])
 
@@ -44,7 +48,12 @@ async def guard_writes(request: Request, call_next):
             and request.url.path.endswith("/documents/import")
             and content_type == "multipart/form-data"
         )
-        if content_type != "application/json" and not (is_avatar_model_import or is_liveavatar_image or is_document_import or is_document_upload):
+        if content_type != "application/json" and not (
+            is_avatar_model_import
+            or is_liveavatar_image
+            or is_document_upload
+            or is_document_import
+        ):
             return JSONResponse(status_code=415, content={"detail": "JSON required"})
     return await call_next(request)
 
@@ -54,6 +63,7 @@ app.include_router(immersive_router, prefix="/api/v1")
 app.include_router(avatar_router, prefix="/api/v1")
 app.include_router(live_avatar_router, prefix="/api/v1")
 app.include_router(document_router, prefix="/api/v1")
+app.include_router(tasks_router, prefix="/api/v1")
 from app.api.privacy import router as privacy_router
 app.include_router(privacy_router, prefix="/api/v1")
 @app.get("/api/v1/health")

@@ -1,25 +1,34 @@
-# ECHO digital-human platform implementation tracker
+# ECHO personal assistant redesign tracker
 
-Last updated: 2026-11-28. This is the phase checklist required by the master engineering prompt. “Verified” means checked by a passing test or recorded manual observation; it does not imply production readiness or live-provider compatibility. Paid sessions, external-resource changes, and destructive operations require separate approval.
+Last updated: 2026-12-01. “Verified” means checked by a passing test or recorded manual observation; it does not imply production readiness. Avatar/provider and World work below is historical and is not part of the active product redesign.
 
-## Master prompt phase status
+## Redesign status
 
-| Phase | Status | Current evidence and remaining work |
+| Area | Status | Current evidence and remaining work |
 |---|---|---|
-| 1. Stabilization | In progress | Dedicated branch `fix/phase-a-avatar-upload-stability`; [PR #22](https://github.com/Abigail56/echo/pull/22) is open. Local backend/frontend/E2E/build/Compose checks and GitHub Actions pass on commit `c190303`. Hardware/provider acceptance and owner review remain; no merge or deployment has occurred. |
-| 2. Product redesign | Partial | Navigation and primary screens exist and have had focused UX simplification; a single unified onboarding/dashboard experience and broad accessibility review remain. |
-| 3. Avatar creation | Partial | Provider catalogue, still-image training, webcam-frame capture, and local GLB import exist. Provider training, consent lifecycle, ownership/deletion, and real-camera flows need verification. |
-| 4. Live digital human | Partial | LiveAvatar FULL/LITE and Tavus session paths exist; provider media, audible output, and disconnect recovery require live device/provider validation. |
-| 5. Knowledge and intelligence | Partial | Chat, memories, document retrieval, and source display exist. Retrieval quality, cross-owner privacy isolation, and provider behavior need broader tests. |
-| 6. Website embedding | Not implemented | Public ECHO profiles/chat exist, but no complete embeddable widget and public-only origin/usage controls were found. |
-| 7. Meeting presence | Partial | Browser-based provider sessions exist. A host virtual camera and direct external meeting integrations are not implemented. |
-| 8. Authorized AI representation | Not implemented | Per-meeting grants, action limits, expiry, visible disclosure, and audit history need design and implementation before any autonomous attendance. |
-| 9. ECHO-to-ECHO interactions | Partial | Consent-based introductions exist; bounded dialogue, scoped data exchange, revocation, and auditability remain incomplete. |
-| 10. ECHO World | Partial | Communities, rooms, and realtime communication exist. Process-local room state limits the deployment to one worker; moderation and scale-out remain. |
-| 11. Commercial readiness | Not implemented | Usage display exists; billing, payment collection, plan enforcement, refunds, and administrative controls are not production-ready. |
+| Shared shell and Dashboard | Implemented; review pending | Responsive navigation, theme, dashboard actions, real profile/task/history data, and honest unavailable states are implemented. |
+| Private Chat | Implemented; live acceptance pending | Existing private AI backend, voice, saved history, and knowledge retrieval are preserved; mocked Playwright covers message handoff and response rendering. |
+| ECHO Brain | Implemented; owner review pending | Memory categories, visibility, editing, search, and existing document-knowledge workflows are present; backend category tests and mocked browser save/search pass. |
+| Tasks | Implemented | Owner-scoped CRUD API, database model, migrations, UI, account export, and backend/browser tests are present. Reminders are not supported. |
+| Workspace | Implemented with disclosed limits | Document knowledge import/review uses existing APIs. Email, Calendar, Connected Apps, source-file preview, and full-text source-file search are unavailable. |
+| My Representative | Implemented with disclosed limits | Profile configuration and public preview use existing APIs. Inquiry management and approvals are unavailable. |
+| Settings and Notifications | Implemented with disclosed limits | Account export, password-reset request, and theme preference are available; account deletion and notification workflows are not. |
+| Responsive/accessibility | Partial | Browser tests check overflow at 390, 768, and 1280 px and keyboard drawer dismissal/focus return. A full WCAG/axe audit and owner review remain. |
+| Validation | Passed locally | Backend: 108 tests; frontend unit: 8; mocked Playwright: 9; Next production build and Alembic head check pass. Live sign-in/provider behavior and migration against a disposable PostgreSQL instance were not tested. |
+| Release | Not deployed | Changes are on a dedicated redesign branch for review. No merge or deployment has been performed. |
 
-## Phase 1 stabilization checklist
+## Remaining acceptance work
 
+- Verify sign-in, session expiry, and real AI chat against a configured backend in an owner-approved environment.
+- Apply the new Alembic migrations to a disposable PostgreSQL database and verify the upgraded schema.
+- Complete accessibility review across keyboard, screen reader, and contrast criteria; automated overflow/focus checks are not a full audit.
+- Obtain owner review of representative profile permissions and the redesigned navigation before release.
+
+## Historical platform phase notes
+
+## Historical Phase 1 stabilization checklist
+
+The checklist below is retained from the earlier avatar-platform work; its test counts are not current. See the redesign status above for current validation.
 - [x] Normalize nested API errors and preserve HTTP status in Avatar Studio.
 - [x] Clarify webcam capture, keep preview local until explicit submission, and clean up camera tracks.
 - [x] Fix muted LiveAvatar LITE audio and add focused frontend regressions.
@@ -30,7 +39,7 @@ Last updated: 2026-11-28. This is the phase checklist required by the master eng
 - [x] Local checks: backend 72 passed, frontend 7 passed, Playwright 2 passed, production build passed, Compose config passed, and `git diff --check` passed.
 - [ ] Verify authenticated camera/microphone playback and provider sessions with owner-approved hardware/accounts.
 
-## Initial feature audit
+## Historical avatar-platform feature audit
 
 | Area | Status | Evidence and remaining verification |
 |---|---|---|
