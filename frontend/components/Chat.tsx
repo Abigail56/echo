@@ -106,7 +106,11 @@ export default function Chat({ path, name, echoId, initialDraft = '' }: { path: 
     </div>
     {error ? <p className="error" role="alert">{error}</p> : null}
     {notice ? <p className="voice-status" role="status">{notice}</p> : null}
-    <Voice onTranscript={setDraft} speakText={[...messages].reverse().find(message => message.role === 'assistant')?.content || ''} />
+    <Voice
+      onTranscript={setDraft}
+      speakText={[...messages].reverse().find(message => message.role === 'assistant')?.content || ''}
+      privateChat={Boolean(echoId)}
+    />
     <form onSubmit={send} className="chat-form">
       <input aria-label="Message" autoComplete="off" maxLength={2000} value={draft} onChange={event => setDraft(event.target.value)} placeholder="Ask ECHO anything…" />
       <button className="button" type="submit" disabled={busy || loading || clearing || !draft.trim()}>{busy ? 'Sending…' : 'Send ↗'}</button>

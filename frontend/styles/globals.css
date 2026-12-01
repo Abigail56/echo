@@ -344,6 +344,9 @@ p { line-height: 1.7; }
 .world-scene canvas { display: block; }
 .voice-tools, .voice-integrations { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; padding: 14px 0; }
 .voice-tools .muted { font-size: .7rem; }
+.voice-tools .voice-picker { display: flex; align-items: center; gap: 7px; color: var(--muted); font-size: .75rem; }
+.voice-tools .voice-picker select { width: auto; min-width: 165px; padding: 8px 10px; }
+.voice-tools .error { flex: 1 1 100%; margin: 0; }
 .voice-indicator { width: 8px; height: 8px; display: inline-block; border-radius: 50%; background: var(--muted-dim); }
 .voice-indicator.active { background: var(--success); box-shadow: 0 0 10px #80e6c180; }
 .meter { height: 8px; overflow: hidden; background: #ffffff14; }
