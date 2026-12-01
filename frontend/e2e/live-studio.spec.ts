@@ -3,10 +3,12 @@ import { expect, test } from '@playwright/test';
 const echoId = 'a4d48a56-20c0-4bfc-8794-7712c3fc97da';
 let taskRecords: Array<Record<string, unknown>> = [];
 let memoryRecords: Array<Record<string, unknown>> = [];
+let failNextChatResponse = false;
 
 test.beforeEach(async ({ page }) => {
   taskRecords = [];
   memoryRecords = [];
+  failNextChatResponse = false;
   await page.route('**/api/v1/**', async route => {
     const request = route.request();
     const path = new URL(request.url()).pathname;
@@ -30,6 +32,16 @@ test.beforeEach(async ({ page }) => {
       return route.fulfill({ json: [] });
     }
     if (path.endsWith(`/echoes/${echoId}/chat`) && request.method() === 'POST') {
+      if (request.headers().accept?.includes('text/event-stream')) {
+        if (failNextChatResponse) {
+          failNextChatResponse = false;
+          return route.fulfill({ status: 503, json: { detail: 'The AI provider is temporarily unavailable.' } });
+        }
+        return route.fulfill({
+          contentType: 'text/event-stream',
+          body: 'data: {"token":"This is a private ECHO response.\\n\\n**Grounded in your ECHO Brain.**\\n\\n```ts\\nconst answer = 42;\\n```"}\n\ndata: {"done":true,"demo":false,"sources":[]}\n\n',
+        });
+      }
       return route.fulfill({ json: { reply: 'This is a private ECHO response.', demo: false, sources: [] } });
     }
     if (path.endsWith('/tasks')) {
@@ -83,7 +95,7 @@ test.beforeEach(async ({ page }) => {
 test('dashboard opens a private ECHO chat with the question ready for review', async ({ page }) => {
   await page.goto('/dashboard', { waitUntil: 'domcontentloaded' });
 
-  await expect(page.getByRole('heading', { name: 'Good morning, Test.' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: /Good (morning|afternoon|evening), Test\./ })).toBeVisible();
   await page.getByLabel('Message ECHO').fill('What should I focus on today?');
   await page.getByRole('button', { name: 'Start Chat' }).click();
 
@@ -92,12 +104,27 @@ test('dashboard opens a private ECHO chat with the question ready for review', a
   await expect(message).toHaveValue('What should I focus on today?');
   await page.getByRole('button', { name: 'Send' }).click();
   await expect(page.getByText('This is a private ECHO response.')).toBeVisible();
+  await expect(page.getByText('Grounded in your ECHO Brain.')).toHaveCSS('font-weight', '700');
+  await expect(page.getByText('const answer = 42;')).toBeVisible();
+});
+
+test('chat reports failures and retries without duplicating the user message', async ({ page }) => {
+  failNextChatResponse = true;
+  await page.goto(`/chat?echoId=${echoId}`, { waitUntil: 'domcontentloaded' });
+  const message = page.getByRole('textbox', { name: 'Message' });
+  await message.fill('Help me think this through.');
+  await page.getByRole('button', { name: 'Send' }).click();
+  await expect(page.locator('.echo-chat-page .error')).toContainText('temporarily unavailable');
+  await page.getByRole('button', { name: 'Retry response' }).click();
+  await expect(page.getByText('This is a private ECHO response.')).toBeVisible();
+  await expect(page.locator('.echo-chat-message.user')).toHaveCount(1);
 });
 
 test('ECHO Brain opens owner-controlled knowledge without avatar controls', async ({ page }) => {
   await page.goto('/brain', { waitUntil: 'domcontentloaded' });
 
   await expect(page.getByRole('heading', { name: 'ECHO Brain' })).toBeVisible();
+  await page.getByRole('button', { name: 'Teach ECHO' }).click();
   await expect(page.getByRole('heading', { name: 'Teach your ECHO' })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Review and organize' })).toBeVisible();
   await expect(page.getByText('Avatar Studio')).toHaveCount(0);
@@ -106,6 +133,7 @@ test('ECHO Brain opens owner-controlled knowledge without avatar controls', asyn
 test('knowledge is saved with its category and can be searched', async ({ page }) => {
   await page.goto('/brain', { waitUntil: 'domcontentloaded' });
 
+  await page.getByRole('button', { name: 'Teach ECHO' }).click();
   await page.getByLabel('Memory title').fill('Career direction');
   await page.getByLabel('Information').fill('I want to build accessible software.');
   await page.locator('.echo-memory-create select').first().selectOption('career');
@@ -160,10 +188,23 @@ test('core pages fit mobile, tablet, and desktop widths; mobile navigation is ke
 
 test('theme preference persists after navigating to another workspace page', async ({ page }) => {
   await page.goto('/dashboard', { waitUntil: 'domcontentloaded' });
+  await expect.poll(() => page.locator('html').getAttribute('data-theme')).toBe('light');
+  await page.getByRole('button', { name: 'Switch to dark theme' }).click();
+  await expect.poll(() => page.locator('html').getAttribute('data-theme')).toBe('dark');
   await page.getByRole('button', { name: 'Switch to light theme' }).click();
   await expect.poll(() => page.locator('html').getAttribute('data-theme')).toBe('light');
   await page.goto('/tasks', { waitUntil: 'domcontentloaded' });
   await expect.poll(() => page.locator('html').getAttribute('data-theme')).toBe('light');
+});
+
+test('main shell exposes Home, Documents, Integrations, and Notifications without avatar navigation', async ({ page }) => {
+  await page.goto('/dashboard', { waitUntil: 'domcontentloaded' });
+  const navigation = page.getByRole('navigation', { name: 'Workspace navigation' });
+  await expect(navigation.getByRole('link', { name: 'Home' })).toBeVisible();
+  await expect(navigation.getByRole('link', { name: 'Documents' })).toBeVisible();
+  await expect(navigation.getByRole('link', { name: 'Integrations' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Notifications' })).toBeVisible();
+  await expect(navigation.getByText(/Avatar|Studio/i)).toHaveCount(0);
 });
 
 test('settings account export and sign-out controls use their real API workflows', async ({ page }) => {

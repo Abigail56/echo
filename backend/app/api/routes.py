@@ -2,6 +2,7 @@ from uuid import UUID
 from datetime import datetime, timezone
 from email.message import EmailMessage
 import hashlib
+import json
 import logging
 import secrets
 import smtplib
@@ -9,7 +10,7 @@ import ssl
 import time
 from urllib.parse import urlencode
 from pydantic import BaseModel, EmailStr, Field, field_validator
-from fastapi.responses import Response as FastAPIResponse
+from fastapi.responses import Response as FastAPIResponse, StreamingResponse
 from fastapi import APIRouter, Depends, File, HTTPException, Request, Response, UploadFile
 from sqlalchemy import delete
 from sqlmodel import Session, select
@@ -17,7 +18,7 @@ from app.core.db import session_dep
 from app.core.auth import current_user, hash_password, verify_password, token_for
 from app.core.config import secure_cookie_for_origin, settings
 from app.core.limit import limit
-from app.core.ai import reply
+from app.core.ai import reply, stream_reply
 from app.core.knowledge import relevant_document_context
 from app.core.knowledge import retrieve_approved_knowledge, followup_retrieval_query
 from app.services.local_voice import synthesize_speech, transcribe_audio
@@ -363,7 +364,7 @@ def clear_owner_chat_history(echo_id: UUID, user: User = Depends(current_user),
     db.commit()
 
 
-@router.post("/echoes/{echo_id}/chat", response_model=ChatResponse)
+@router.post("/echoes/{echo_id}/chat", response_model=None)
 async def private_chat(echo_id: UUID, body: ChatRequest, request: Request,
     user: User = Depends(current_user), db: Session = Depends(session_dep)):
     limit(request, "chat-private", 30, 3600)
@@ -399,6 +400,34 @@ async def private_chat(echo_id: UUID, body: ChatRequest, request: Request,
     context = "\n".join(
         part for part in (retrieval.context, document_context) if part
     )
+    if "text/event-stream" in request.headers.get("accept", ""):
+        async def events():
+            chunks = []
+            try:
+                async for chunk in stream_reply(
+                    echo,
+                    ChatRequest(message=body.message, history=trusted_history, engine=body.engine),
+                    public=False,
+                    additional_knowledge=context,
+                ):
+                    chunks.append(chunk)
+                    yield f"data: {json.dumps({'token': chunk}, ensure_ascii=False)}\n\n"
+                answer = "".join(chunks)
+                response = ChatResponse(
+                    reply=answer,
+                    demo=False,
+                    sources=[KnowledgeSourceOut(id=source.id, title=source.title) for source in retrieval.sources],
+                )
+                _persist_private_chat(db, echo, user, usage, body.message, response.reply, period)
+                yield f"data: {json.dumps({'done': True, 'demo': response.demo, 'sources': [source.model_dump(mode='json') for source in response.sources]})}\n\n"
+            except HTTPException as error:
+                yield f"data: {json.dumps({'error': error.detail}, ensure_ascii=False)}\n\n"
+
+        return StreamingResponse(
+            events(),
+            media_type="text/event-stream",
+            headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+        )
     response = await reply(
         echo, ChatRequest(
             message=body.message,
@@ -411,26 +440,31 @@ async def private_chat(echo_id: UUID, body: ChatRequest, request: Request,
         KnowledgeSourceOut(id=source.id, title=source.title)
         for source in retrieval.sources
     ]
-    if not usage: usage = Usage(user_id=user.id, period=period)
+    _persist_private_chat(db, echo, user, usage, body.message, response.reply, period)
+    return response
+
+
+def _persist_private_chat(db: Session, echo: Echo, user: User, usage: Usage | None,
+    message: str, answer: str, period: str) -> None:
+    if not usage:
+        usage = Usage(user_id=user.id, period=period)
     usage.chat_count += 1
     db.add(usage)
     db.add(ChatTurn(
-        echo_id=echo_id, owner_id=user.id,
-        user_message=body.message, assistant_message=response.reply[:8000],
+        echo_id=echo.id, owner_id=user.id,
+        user_message=message, assistant_message=answer[:8000],
     ))
     db.flush()
-    # Retain at most 100 completed exchanges for this owner and ECHO.
     old_turns = db.exec(
-        select(ChatTurn).where(ChatTurn.echo_id == echo_id, ChatTurn.owner_id == user.id)
+        select(ChatTurn).where(ChatTurn.echo_id == echo.id, ChatTurn.owner_id == user.id)
         .order_by(ChatTurn.created_at.desc(), ChatTurn.id.desc()).offset(100)
     ).all()
     for old_turn in old_turns:
         db.delete(old_turn)
     db.commit()
-    return response
 
 
-@router.post("/public/{handle}/chat", response_model=ChatResponse)
+@router.post("/public/{handle}/chat", response_model=None)
 async def public_chat(handle: str, body: ChatRequest, request: Request, db: Session = Depends(session_dep)):
     limit(request, "chat-public", 20, 3600)
     echo = db.exec(select(Echo).where(Echo.handle == handle, Echo.is_public == True)).first()
@@ -452,6 +486,29 @@ async def public_chat(handle: str, body: ChatRequest, request: Request, db: Sess
     context = "\n".join(
         part for part in (retrieval.context, document_context) if part
     )
+    if "text/event-stream" in request.headers.get("accept", ""):
+        async def events():
+            try:
+                async for chunk in stream_reply(
+                    echo,
+                    ChatRequest(message=body.message, history=body.history, engine=body.engine),
+                    public=True,
+                    additional_knowledge=context,
+                ):
+                    yield f"data: {json.dumps({'token': chunk}, ensure_ascii=False)}\n\n"
+                sources = [
+                    KnowledgeSourceOut(id=source.id, title=source.title)
+                    for source in retrieval.sources
+                ]
+                yield f"data: {json.dumps({'done': True, 'demo': False, 'sources': [source.model_dump(mode='json') for source in sources]})}\n\n"
+            except HTTPException as error:
+                yield f"data: {json.dumps({'error': error.detail}, ensure_ascii=False)}\n\n"
+
+        return StreamingResponse(
+            events(),
+            media_type="text/event-stream",
+            headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+        )
     response = await reply(
         echo,
         ChatRequest(message=body.message, history=body.history),

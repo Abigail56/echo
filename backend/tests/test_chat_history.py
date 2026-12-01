@@ -4,6 +4,7 @@ from uuid import uuid4
 
 import pytest
 from fastapi import HTTPException, Request
+from starlette.responses import StreamingResponse
 from sqlmodel import Session, SQLModel, create_engine, select
 from sqlalchemy.pool import StaticPool
 
@@ -87,6 +88,43 @@ def test_owner_chat_persists_only_after_success(monkeypatch):
                 echo.id, ChatRequest(message="Try again"), request(), owner, db,
             ))
         assert len(db.exec(select(ChatTurn)).all()) == 1
+
+
+def test_owner_chat_streams_tokens_and_persists_completed_reply(monkeypatch):
+    monkeypatch.setattr(routes, "limit", lambda *args: None)
+    with make_db() as db:
+        owner = User(id=uuid4(), email="stream@example.com", name="Owner", password_hash="unused")
+        echo = Echo(owner_id=owner.id, handle="stream-chat", name="Stream Chat")
+        db.add_all([owner, echo])
+        db.commit()
+
+        async def streamed_reply(*args, **kwargs):
+            yield "Hello"
+            yield " there."
+
+        monkeypatch.setattr(routes, "stream_reply", streamed_reply)
+        stream_request = Request({
+            "type": "http", "method": "POST",
+            "path": f"/api/v1/echoes/{echo.id}/chat",
+            "headers": [(b"accept", b"text/event-stream")],
+            "client": ("127.0.0.1", 1234),
+        })
+        response = asyncio.run(routes.private_chat(
+            echo.id, ChatRequest(message="Hello"), stream_request, owner, db,
+        ))
+        assert isinstance(response, StreamingResponse)
+
+        async def read_stream():
+            chunks = [chunk async for chunk in response.body_iterator]
+            return "".join(chunk.decode() if isinstance(chunk, bytes) else chunk for chunk in chunks)
+
+        output = asyncio.run(read_stream())
+        assert '"token": "Hello"' in output
+        assert '"token": " there."' in output
+        assert '"done": true' in output
+        stored = db.exec(select(ChatTurn).where(ChatTurn.echo_id == echo.id)).first()
+        assert stored is not None
+        assert stored.assistant_message == "Hello there."
 
 
 def test_echo_deletion_removes_private_chat_turns():
