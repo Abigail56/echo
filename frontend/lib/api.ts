@@ -219,6 +219,31 @@ export type UploadedKnowledgeDocument = {
   truncated?: boolean;
 };
 
+export type MemoryVisibility = 'private' | 'public';
+export type MemoryCategory =
+  | 'about_me'
+  | 'career'
+  | 'education'
+  | 'projects'
+  | 'preferences'
+  | 'goals'
+  | 'business'
+  | 'instructions'
+  | 'general';
+
+export type MemoryRecord = {
+  id: string;
+  echo_id: string;
+  document_id: string | null;
+  title: string;
+  content: string;
+  visibility: MemoryVisibility;
+  category: MemoryCategory;
+  created_at: string;
+};
+
+export type MemoryInput = Pick<MemoryRecord, 'title' | 'content' | 'visibility' | 'category'>;
+
 export type TaskRecord = {
   id: string;
   title: string;
@@ -267,7 +292,7 @@ export const documents = {
 
 export async function importKnowledgeDocument(
   echoId: string, file: File, visibility: 'private' | 'public', confirmPublic: boolean,
-): Promise<{memory:{id:string;title:string;content:string;visibility:string};sections:number;truncated:boolean;notice:string}> {
+): Promise<{ memory: MemoryRecord; document: KnowledgeDocument; sections: number; truncated: boolean; notice: string }> {
   const body = new FormData();
   body.append('file', file);
   body.append('visibility', visibility);
@@ -286,17 +311,20 @@ export type KnowledgeDocument = {
   visibility: 'private' | 'public'; section_count: number; created_at: string;
 };
 export const studio = {
-  documents: (id:string) => request<KnowledgeDocument[]>(`/studio/${id}/documents`),
-  setDocumentVisibility: (echoId:string,documentId:string,visibility:'private'|'public',allow_public:boolean) =>
+  documents: (id: string) => request<KnowledgeDocument[]>(`/studio/${id}/documents`),
+  setDocumentVisibility: (echoId: string, documentId: string, visibility: MemoryVisibility, allow_public: boolean) =>
     request<KnowledgeDocument>(`/studio/${echoId}/documents/${documentId}`, {
-      method:'PATCH',body:JSON.stringify({visibility,allow_public}),
+      method: 'PATCH', body: JSON.stringify({ visibility, allow_public }),
     }),
-  removeDocument: (echoId:string,documentId:string) =>
-    request<void>(`/studio/${echoId}/documents/${documentId}`, {method:'DELETE',body:'{}'}),
-  memories: (id:string) => request<any[]>(`/studio/${id}/memories`),
-  addMemory: (id:string, data:{title:string;content:string;visibility:string;category:string}) => request<any>(`/studio/${id}/memories`,{method:'POST',body:JSON.stringify(data)}),
-  updateMemory: (id:string,memoryId:string,data:{title?:string;content?:string;visibility?:'private'|'public';category?:string}) => request<any>(`/studio/${id}/memories/${memoryId}`,{method:'PATCH',body:JSON.stringify(data)}),
-  removeMemory: (id:string,memoryId:string) => request<void>(`/studio/${id}/memories/${memoryId}`,{method:'DELETE',body:'{}'}),
+  removeDocument: (echoId: string, documentId: string) =>
+    request<void>(`/studio/${echoId}/documents/${documentId}`, { method: 'DELETE', body: '{}' }),
+  memories: (id: string) => request<MemoryRecord[]>(`/studio/${id}/memories`),
+  addMemory: (id: string, data: MemoryInput) =>
+    request<MemoryRecord>(`/studio/${id}/memories`, { method: 'POST', body: JSON.stringify(data) }),
+  updateMemory: (id: string, memoryId: string, data: Partial<MemoryInput>) =>
+    request<MemoryRecord>(`/studio/${id}/memories/${memoryId}`, { method: 'PATCH', body: JSON.stringify(data) }),
+  removeMemory: (id: string, memoryId: string) =>
+    request<void>(`/studio/${id}/memories/${memoryId}`, { method: 'DELETE', body: '{}' }),
   billing: () => request<BillingOverview>('/billing/overview'),
 };
 

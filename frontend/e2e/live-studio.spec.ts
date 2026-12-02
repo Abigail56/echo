@@ -4,17 +4,21 @@ const echoId = 'a4d48a56-20c0-4bfc-8794-7712c3fc97da';
 let taskRecords: Array<Record<string, unknown>> = [];
 let memoryRecords: Array<Record<string, unknown>> = [];
 let documentRecords: Array<Record<string, unknown>> = [];
+let knowledgeDocuments: Array<Record<string, unknown>> = [];
 let conversationRecords: Array<Record<string, unknown>> = [];
 let chatRequests: Array<Record<string, unknown>> = [];
 let failNextChatResponse = false;
+let failNextKnowledgeImport = false;
 
 test.beforeEach(async ({ page }) => {
   taskRecords = [];
   memoryRecords = [];
   documentRecords = [];
+  knowledgeDocuments = [];
   conversationRecords = [];
   chatRequests = [];
   failNextChatResponse = false;
+  failNextKnowledgeImport = false;
   await page.route('**/api/v1/**', async route => {
     const request = route.request();
     const path = new URL(request.url()).pathname;
@@ -82,6 +86,56 @@ test.beforeEach(async ({ page }) => {
         return route.fulfill({ status: 201, json: document });
       }
     }
+    if (path.endsWith(`/studio/${echoId}/documents/import`) && request.method() === 'POST') {
+      if (failNextKnowledgeImport) {
+        failNextKnowledgeImport = false;
+        return route.fulfill({ status: 422, json: { detail: 'Could not extract text from this file.' } });
+      }
+      const now = new Date().toISOString();
+      const document = {
+        id: `knowledge-document-${knowledgeDocuments.length + 1}`,
+        echo_id: echoId,
+        title: 'meeting-notes.txt',
+        visibility: 'private',
+        section_count: 1,
+        created_at: now,
+      };
+      const memory = {
+        id: `imported-memory-${memoryRecords.length + 1}`,
+        echo_id: echoId,
+        document_id: document.id,
+        title: 'meeting-notes.txt',
+        content: 'Team preferences and project notes.',
+        visibility: 'private',
+        category: 'general',
+        created_at: now,
+      };
+      knowledgeDocuments.unshift(document);
+      memoryRecords.unshift(memory);
+      return route.fulfill({
+        status: 201,
+        json: { memory, document, sections: 1, truncated: false, notice: 'Saved 1 searchable memory section.' },
+      });
+    }
+    if (path.endsWith(`/studio/${echoId}/documents`) && request.method() === 'GET') {
+      return route.fulfill({ json: knowledgeDocuments });
+    }
+    if (path.includes(`/studio/${echoId}/documents/`)) {
+      const documentId = path.split('/').pop() || '';
+      const index = knowledgeDocuments.findIndex(document => document.id === documentId);
+      if (request.method() === 'PATCH' && index >= 0) {
+        knowledgeDocuments[index] = { ...knowledgeDocuments[index], ...request.postDataJSON() };
+        memoryRecords = memoryRecords.map(memory => memory.document_id === documentId
+          ? { ...memory, visibility: knowledgeDocuments[index].visibility }
+          : memory);
+        return route.fulfill({ json: knowledgeDocuments[index] });
+      }
+      if (request.method() === 'DELETE' && index >= 0) {
+        knowledgeDocuments.splice(index, 1);
+        memoryRecords = memoryRecords.filter(memory => memory.document_id !== documentId);
+        return route.fulfill({ status: 204 });
+      }
+    }
     if (path.endsWith('/tasks')) {
       if (request.method() === 'GET') return route.fulfill({ json: taskRecords });
       if (request.method() === 'POST') {
@@ -106,7 +160,13 @@ test.beforeEach(async ({ page }) => {
     if (path.endsWith(`/studio/${echoId}/memories`)) {
       if (request.method() === 'GET') return route.fulfill({ json: memoryRecords });
       if (request.method() === 'POST') {
-        const memory = { ...request.postDataJSON(), id: `memory-${memoryRecords.length + 1}` };
+        const memory = {
+          ...request.postDataJSON(),
+          id: `memory-${memoryRecords.length + 1}`,
+          echo_id: echoId,
+          document_id: null,
+          created_at: new Date().toISOString(),
+        };
         memoryRecords.push(memory);
         return route.fulfill({ status: 201, json: memory });
       }
@@ -119,7 +179,15 @@ test.beforeEach(async ({ page }) => {
         return route.fulfill({ json: memoryRecords[index] });
       }
       if (request.method() === 'DELETE' && index >= 0) {
-        memoryRecords.splice(index, 1);
+        const [removed] = memoryRecords.splice(index, 1);
+        if (removed?.document_id) {
+          const documentIndex = knowledgeDocuments.findIndex(document => document.id === removed.document_id);
+          if (documentIndex >= 0) {
+            const remaining = memoryRecords.filter(memory => memory.document_id === removed.document_id).length;
+            if (remaining) knowledgeDocuments[documentIndex].section_count = remaining;
+            else knowledgeDocuments.splice(documentIndex, 1);
+          }
+        }
         return route.fulfill({ status: 204 });
       }
     }
@@ -219,27 +287,142 @@ test('ECHO Brain opens owner-controlled knowledge without avatar controls', asyn
   await page.goto('/brain', { waitUntil: 'domcontentloaded' });
 
   await expect(page.getByRole('heading', { name: 'ECHO Brain' })).toBeVisible();
-  await page.getByRole('button', { name: 'Teach ECHO' }).click();
-  await expect(page.getByRole('heading', { name: 'Teach your ECHO' })).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'Review and organize' })).toBeVisible();
+  await expect(page.getByText('Manage what ECHO knows about you.')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Your knowledge starts here.' })).toBeVisible();
+  await expect(page.locator('.document-import-v11, .document-library-v14')).toHaveCount(0);
+  await page.locator('.echo-add-knowledge-trigger').click();
+  await expect(page.getByRole('menu', { name: 'Add knowledge' })).toBeVisible();
+  await page.getByRole('menuitem', { name: 'Teach ECHO' }).click();
+  await expect(page.getByRole('heading', { name: 'Teach ECHO' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Review knowledge' })).toBeVisible();
   await expect(page.getByText('Avatar Studio')).toHaveCount(0);
 });
 
-test('knowledge is saved with its category and can be searched', async ({ page }) => {
+test('manual knowledge defaults to private and requires confirmation before public sharing', async ({ page }) => {
   await page.goto('/brain', { waitUntil: 'domcontentloaded' });
 
-  await page.getByRole('button', { name: 'Teach ECHO' }).click();
-  await page.getByLabel('Memory title').fill('Career direction');
-  await page.getByLabel('Information').fill('I want to build accessible software.');
-  await page.locator('.echo-memory-create select').first().selectOption('career');
-  await page.getByRole('button', { name: 'Save knowledge' }).click();
+  await page.locator('.echo-add-knowledge-trigger').click();
+  await page.getByRole('menuitem', { name: 'Add manually' }).click();
+  const entryDialog = page.locator('dialog[aria-labelledby="knowledge-entry-heading"]');
+  await expect(entryDialog.getByLabel('Visibility')).toHaveValue('private');
+  await entryDialog.getByLabel('Title').fill('Career direction');
+  await entryDialog.getByLabel('Information').fill('I want to build accessible software.');
+  await entryDialog.getByLabel('Category').selectOption('career');
+  await entryDialog.getByLabel('Visibility').selectOption('public');
+  const approval = entryDialog.getByRole('checkbox', { name: 'I approve using this knowledge in public ECHO replies.' });
+  const saveButton = entryDialog.getByRole('button', { name: 'Save knowledge' });
+  await expect(saveButton).toBeDisabled();
+  await approval.check();
+  await saveButton.click();
 
-  await expect(page.getByText('Career direction')).toBeVisible();
-  const memoryCard = page.locator('.echo-memory-item').filter({ hasText: 'Career direction' });
-  await expect(memoryCard).toContainText('Career');
-  await page.getByLabel('Search knowledge').fill('accessible software');
-  await expect(page.getByText('Career direction')).toBeVisible();
+  const memoryRow = page.getByRole('button', { name: 'View Career direction details' });
+  await expect(memoryRow).toContainText('Career');
+  await expect(memoryRow).toContainText('Public');
   expect(memoryRecords[0]?.category).toBe('career');
+  expect(memoryRecords[0]?.visibility).toBe('public');
+});
+
+test('Teach ECHO reviews knowledge before saving and supports search, filtering, editing, and deletion', async ({ page }) => {
+  await page.goto('/brain', { waitUntil: 'domcontentloaded' });
+  await page.locator('.echo-add-knowledge-trigger').click();
+  await page.getByRole('menuitem', { name: 'Teach ECHO' }).click();
+  await page.getByLabel('Title').fill('Career direction');
+  await page.getByLabel('Information').fill('I want to build accessible software.');
+  await page.getByLabel('Category').selectOption('career');
+  await page.getByRole('button', { name: 'Review knowledge' }).click();
+  await expect(page.getByText('Confirm this is accurate before adding it to ECHO Brain.')).toBeVisible();
+  expect(memoryRecords).toHaveLength(0);
+  await page.getByRole('button', { name: 'Approve and save' }).click();
+
+  const memoryRow = page.getByRole('button', { name: 'View Career direction details' });
+  await expect(memoryRow).toContainText('Career');
+  await expect(memoryRow).toContainText('Private');
+  await page.getByLabel('Search your knowledge').fill('accessible software');
+  await expect(memoryRow).toBeVisible();
+  await page.locator('.echo-brain-categories').getByRole('button', { name: 'Career' }).click();
+  await expect(memoryRow).toBeVisible();
+  await page.getByLabel('Search your knowledge').fill('not found');
+  await expect(page.getByText('No matching knowledge.')).toBeVisible();
+  await page.getByRole('button', { name: 'Clear filters' }).click();
+
+  await memoryRow.click();
+  const detail = page.locator('.echo-brain-detail-dialog');
+  await expect(detail.getByRole('heading', { name: 'Career direction' })).toBeVisible();
+  await detail.getByRole('button', { name: 'Edit' }).click();
+  await detail.getByLabel('Title').fill('Career goals');
+  await detail.getByRole('button', { name: 'Save changes' }).click();
+  await expect(page.getByRole('button', { name: 'View Career goals details' })).toBeVisible();
+
+  page.once('dialog', dialog => dialog.accept());
+  await detail.getByRole('button', { name: 'Delete' }).click();
+  await expect(page.getByRole('heading', { name: 'Your knowledge starts here.' })).toBeVisible();
+  expect(memoryRecords).toHaveLength(0);
+});
+
+test('document imports stay private by default and grouped management lives in Documents', async ({ page }) => {
+  await page.goto('/brain', { waitUntil: 'domcontentloaded' });
+  await page.locator('.echo-add-knowledge-trigger').click();
+  await page.getByRole('menuitem', { name: 'Import from document' }).click();
+  const importDialog = page.locator('.echo-brain-import-dialog');
+  await expect(importDialog.getByLabel('Visibility')).toHaveValue('private');
+  await page.getByLabel('Choose a document').setInputFiles({
+    name: 'meeting-notes.txt',
+    mimeType: 'text/plain',
+    buffer: Buffer.from('Team preferences and project notes.'),
+  });
+  await importDialog.getByRole('button', { name: /Import knowledge/ }).click();
+
+  await expect(importDialog.getByRole('status')).toContainText('Saved 1 searchable memory section.');
+  await importDialog.getByRole('button', { name: 'Close document import' }).click();
+  expect(memoryRecords[0]?.visibility).toBe('private');
+  const importedRow = page.getByRole('button', { name: /View meeting-notes.txt details/ });
+  await expect(importedRow).toContainText('From meeting-notes.txt');
+  await importedRow.click();
+  await expect(page.locator('.echo-brain-detail-dialog')).toContainText('meeting-notes.txt');
+  await page.locator('.echo-brain-detail-dialog').getByRole('button', { name: 'Close knowledge details' }).click();
+  await expect(page.locator('.document-library-v14')).toHaveCount(0);
+
+  await page.goto('/workspace?tab=documents', { waitUntil: 'domcontentloaded' });
+  await expect(page.getByRole('heading', { name: 'Imported knowledge groups' })).toBeVisible();
+  await expect(page.getByText('meeting-notes.txt')).toBeVisible();
+  await expect(page.getByText('1 section')).toBeVisible();
+  page.once('dialog', dialog => dialog.accept());
+  await page.getByRole('button', { name: 'Share publicly' }).click();
+  await expect(page.locator('.document-library-v14 [role="status"]')).toContainText('is now public');
+  expect(memoryRecords[0]?.visibility).toBe('public');
+  page.once('dialog', dialog => dialog.accept());
+  await page.getByRole('button', { name: 'Delete document' }).click();
+  await expect(page.locator('.document-library-v14')).toContainText('No imported knowledge groups yet.');
+  expect(memoryRecords).toHaveLength(0);
+});
+
+test('document import errors are shown without creating knowledge', async ({ page }) => {
+  failNextKnowledgeImport = true;
+  await page.goto('/brain', { waitUntil: 'domcontentloaded' });
+  await page.locator('.echo-add-knowledge-trigger').click();
+  await page.getByRole('menuitem', { name: 'Import from document' }).click();
+  const importDialog = page.locator('.echo-brain-import-dialog');
+  await page.getByLabel('Choose a document').setInputFiles({
+    name: 'broken.txt',
+    mimeType: 'text/plain',
+    buffer: Buffer.from('not extractable'),
+  });
+  await importDialog.getByRole('button', { name: /Import knowledge/ }).click();
+  await expect(importDialog.getByRole('alert')).toContainText('Could not extract text from this file.');
+  expect(memoryRecords).toHaveLength(0);
+});
+
+test('Brain controls fit a mobile viewport without horizontal overflow', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/brain', { waitUntil: 'domcontentloaded' });
+  await expect(page.getByLabel('Search your knowledge')).toBeVisible();
+  await page.locator('.echo-add-knowledge-trigger').click();
+  await expect(page.getByRole('menuitem', { name: 'Import from document' })).toBeVisible();
+  const dimensions = await page.evaluate(() => ({
+    viewport: document.documentElement.clientWidth,
+    content: document.documentElement.scrollWidth,
+  }));
+  expect(dimensions.content).toBeLessThanOrEqual(dimensions.viewport);
 });
 
 test('tasks are created and completed through the persistent API workflow', async ({ page }) => {

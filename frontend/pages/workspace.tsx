@@ -3,6 +3,7 @@ import Head from 'next/head';
 import Link from 'next/link';
 import { useRouter } from 'next/router';
 import DocumentPanel from '../components/DocumentPanel';
+import DocumentLibrary from '../components/DocumentLibrary';
 import Layout from '../components/Layout';
 import { echoes, isUnauthorizedError } from '../lib/api';
 import type { Echo } from '../types';
@@ -80,14 +81,17 @@ export default function WorkspacePage() {
       {error ? <p className="error" role="alert">{error}</p> : null}
       {tabs.map(tab => <section key={tab.id} id={`workspace-panel-${tab.id}`} role="tabpanel" aria-labelledby={`workspace-tab-${tab.id}`} className="echo-workspace-panel" hidden={activeTab !== tab.id} tabIndex={0}>
         {activeTab === tab.id && tab.id === 'documents' ? <>
-          <div className="echo-workspace-panel-heading"><div><span className="echo-overline">DOCUMENTS</span><h2>Knowledge documents</h2><p>Upload readable files to use as approved ECHO knowledge. The original file is not retained.</p></div><Link className="echo-text-link" href="/brain">Manage saved knowledge ↗</Link></div>
+          <div className="echo-workspace-panel-heading"><div><span className="echo-overline">DOCUMENTS</span><h2>Documents</h2><p>Manage uploaded files and knowledge imported into this ECHO.</p></div><Link className="echo-text-link" href="/brain">Manage saved knowledge ↗</Link></div>
           {loading ? <p className="echo-muted" role="status">Loading your ECHOs…</p> : null}
           {!loading && profiles.length === 0 ? <div className="echo-empty-card"><h3>Create an ECHO to add documents</h3><p>Documents are attached to a specific ECHO and follow its privacy settings.</p><Link className="echo-button echo-button-primary" href="/creator">Create an ECHO</Link></div> : null}
           {!loading && profiles.length > 0 ? <>
             <label className="echo-select-label" htmlFor="workspace-echo-select">Choose an ECHO
               <select id="workspace-echo-select" value={selectedId} onChange={event => setSelectedId(event.target.value)}>{profiles.map(profile => <option key={profile.id} value={profile.id}>{profile.name}</option>)}</select>
             </label>
-            {selectedId ? <DocumentPanel key={selectedId} echoId={selectedId} /> : null}
+            {selectedId ? <>
+              <DocumentPanel key={selectedId} echoId={selectedId} />
+              <DocumentLibrary key={`imported-${selectedId}`} echoId={selectedId} />
+            </> : null}
           </> : null}
           <p className="echo-limit-note">Document preview and full-text search are not supported by the current document API. Imported knowledge sections can be reviewed and searched in <Link href="/brain">ECHO Brain</Link>.</p>
         </> : null}
