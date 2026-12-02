@@ -2,9 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { useRouter } from 'next/router';
 import { isUnauthorizedError, studio, type KnowledgeDocument } from '../lib/api';
 
-export default function DocumentLibrary({echoId, revision, onChanged}: {
-  echoId: string; revision: number; onChanged: () => Promise<void> | void;
-}) {
+export default function DocumentLibrary({ echoId }: { echoId: string }) {
   const router = useRouter();
   const [documents, setDocuments] = useState<KnowledgeDocument[]>([]);
   const [loading, setLoading] = useState(true);
@@ -25,7 +23,7 @@ export default function DocumentLibrary({echoId, revision, onChanged}: {
     }
   }, [echoId, router]);
 
-  useEffect(() => { void load(); }, [load, revision]);
+  useEffect(() => { void load(); }, [load]);
 
   async function setVisibility(document: KnowledgeDocument, visibility: 'private' | 'public') {
     if (busyId) return;
@@ -38,7 +36,6 @@ export default function DocumentLibrary({echoId, revision, onChanged}: {
     try {
       await studio.setDocumentVisibility(echoId, document.id, visibility, visibility === 'public');
       await load();
-      await onChanged();
       setNotice(`Document “${document.title}” is now ${visibility}.`);
     } catch (cause) {
       if (isUnauthorizedError(cause)) void router.replace('/login');
@@ -57,7 +54,6 @@ export default function DocumentLibrary({echoId, revision, onChanged}: {
     try {
       await studio.removeDocument(echoId, document.id);
       await load();
-      await onChanged();
       setNotice(`Document “${document.title}” and its saved sections were deleted.`);
     } catch (cause) {
       if (isUnauthorizedError(cause)) void router.replace('/login');
@@ -69,14 +65,14 @@ export default function DocumentLibrary({echoId, revision, onChanged}: {
 
   return <section className="document-library-v14" aria-labelledby="document-library-heading">
     <div className="document-library-v14-heading">
-      <div><span className="section-kicker">ORGANIZED KNOWLEDGE</span><h3 id="document-library-heading">Document Library</h3>
-        <p>Manage all sections of a newly imported document together. Original file bytes are not retained.</p></div>
+      <div><span className="echo-overline">IMPORTED KNOWLEDGE</span><h3 id="document-library-heading">Imported knowledge groups</h3>
+        <p>Manage saved sections and visibility by source. Original files are not retained.</p></div>
       <span>{loading ? 'Loading…' : `${documents.length} documents`}</span>
     </div>
     {error ? <p className="error" role="alert">{error}</p> : null}
     {notice ? <p className="voice-status" role="status">{notice}</p> : null}
     {loading ? <p className="muted" role="status">Loading documents…</p> : !documents.length && !error ?
-      <p className="document-library-v14-empty">No grouped documents yet. Import a document above to see it here. Previously imported sections remain in the memory library below.</p> : null}
+      <p className="document-library-v14-empty">No imported knowledge groups yet. Import a document from ECHO Brain to review its sections here.</p> : null}
     <div className="document-library-v14-list">
       {documents.map(document => <article className="document-library-v14-item" key={document.id}>
         <div><strong>{document.title}</strong>

@@ -3,8 +3,13 @@ import { useRouter } from 'next/router';
 import { importKnowledgeDocument, isUnauthorizedError } from '../lib/api';
 
 const MAX_FILE_SIZE = 2 * 1024 * 1024;
+const SUPPORTED_EXTENSIONS = ['.pdf', '.txt', '.md'];
 
-export default function DocumentImport({ echoId, onImported }: { echoId: string; onImported: () => Promise<unknown> | void }) {
+export default function DocumentImport({ echoId, onImported, onBusyChange }: {
+  echoId: string;
+  onImported: (notice: string) => Promise<unknown> | void;
+  onBusyChange: (busy: boolean) => void;
+}) {
   const router = useRouter();
   const [file, setFile] = useState<File | null>(null);
   const [visibility, setVisibility] = useState<'private' | 'public'>('private');
@@ -16,9 +21,14 @@ export default function DocumentImport({ echoId, onImported }: { echoId: string;
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!file || busy) return;
+    if (!SUPPORTED_EXTENSIONS.some(extension => file.name.toLowerCase().endsWith(extension))) {
+      setError('Choose a PDF, TXT or Markdown file.');
+      return;
+    }
     if (file.size > MAX_FILE_SIZE) { setError('Choose a file smaller than 2 MB.'); return; }
     if (visibility === 'public' && !confirmPublic) { setError('Confirm that this extracted knowledge can be shared publicly.'); return; }
     setBusy(true);
+    onBusyChange(true);
     setError('');
     setNotice('');
     try {
@@ -29,7 +39,7 @@ export default function DocumentImport({ echoId, onImported }: { echoId: string;
       setConfirmPublic(false);
       const input = document.getElementById(`knowledge-file-${echoId}`) as HTMLInputElement | null;
       if (input) input.value = '';
-      await onImported();
+      await onImported(result.notice);
     } catch (cause) {
       if (isUnauthorizedError(cause)) {
         void router.replace('/login');
@@ -38,14 +48,15 @@ export default function DocumentImport({ echoId, onImported }: { echoId: string;
       }
     } finally {
       setBusy(false);
+      onBusyChange(false);
     }
   }
 
   return <section className="document-import-v11" aria-labelledby="document-import-heading">
     <div className="document-import-intro">
-      <span className="section-kicker">DOCUMENT KNOWLEDGE</span>
-      <h3 id="document-import-heading">Import from a file.</h3>
-      <p>Extract up to 30,000 characters from a PDF, TXT or Markdown document into several editable, searchable memory sections (up to 8). Your original file is not stored. Maximum 2 MB and 10 PDF pages. Image-only PDFs are not supported.</p>
+      <span className="echo-overline">DOCUMENT KNOWLEDGE</span>
+      <h2 id="document-import-heading">Import from a document</h2>
+      <p>PDF, TXT or Markdown · max 2 MB · up to 10 PDF pages and 30,000 characters. Scanned PDFs are not supported; original files are not stored.</p>
     </div>
     <form className="form" onSubmit={event => void submit(event)}>
       <label htmlFor={`knowledge-file-${echoId}`}>Choose a document
@@ -53,10 +64,10 @@ export default function DocumentImport({ echoId, onImported }: { echoId: string;
           required onChange={event => { setFile(event.target.files?.[0] || null); setError(''); setNotice(''); }} />
       </label>
       {file ? <p className="document-import-file">Selected: {file.name} · {(file.size / 1024).toFixed(0)} KB</p> : null}
-      <label>Save extracted knowledge as
+      <label>Visibility
         <select value={visibility} onChange={event => { setVisibility(event.target.value as 'private' | 'public'); setConfirmPublic(false); }}>
-          <option value="private">Private — only owner chat</option>
-          <option value="public">Public — visitor conversations may use it</option>
+          <option value="private">Private — owner chat only</option>
+          <option value="public">Public — may be used in visitor replies</option>
         </select>
       </label>
       {visibility === 'public' ? <label className="document-import-confirm">

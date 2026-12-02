@@ -87,8 +87,8 @@ export default function DocumentPanel({ echoId }: { echoId: string }) {
 
   return <section className="document-v11 section-space" aria-labelledby="document-v11-heading">
     <header>
-      <span className="section-kicker">DOCUMENT KNOWLEDGE / APPROVED SOURCES</span>
-      <h2 id="document-v11-heading">Knowledge documents</h2>
+      <span className="echo-overline">UPLOADED DOCUMENTS</span>
+      <h2 id="document-v11-heading">Uploaded documents</h2>
       <p className="muted">Add readable text from your documents to improve ECHO answers. Originals are not retained; extracted text is stored in your account. Scanned PDFs without selectable text are not supported.</p>
     </header>
     {error ? <p role="alert" className="error">{error}</p> : null}
