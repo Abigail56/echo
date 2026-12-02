@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState, type ChangeEvent, type FormEvent, type ReactNode } from 'react';
-import Link from 'next/link';
+import { useEffect, useRef, useState, type ChangeEvent, type FormEvent, type KeyboardEvent, type ReactNode } from 'react';
 import { useRouter } from 'next/router';
+import AttachmentMenu from './AttachmentMenu';
 import Voice from './Voice';
+import VoiceRecorder, { type VoiceRecorderPhase } from './VoiceRecorder';
 import { documents, echoes, isUnauthorizedError, tasks } from '../lib/api';
 import type { Message } from '../types';
 
@@ -105,9 +106,14 @@ export default function Chat({ path, name, echoId, conversationId, initialDraft 
   const [notice, setNotice] = useState('');
   const [historySearch, setHistorySearch] = useState('');
   const [failedMessage, setFailedMessage] = useState('');
+  const [voicePhase, setVoicePhase] = useState<VoiceRecorderPhase>('idle');
   const initialDraftApplied = useRef(false);
   const messageListRef = useRef<HTMLDivElement>(null);
+  const shouldFollowMessagesRef = useRef(true);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const composerRef = useRef<HTMLTextAreaElement>(null);
+  const [voiceResetKey, setVoiceResetKey] = useState(0);
+  const [showJumpToLatest, setShowJumpToLatest] = useState(false);
 
   useEffect(() => {
     if (!echoId) { setMessages([]); setLoading(false); return; }
@@ -140,8 +146,20 @@ export default function Chat({ path, name, echoId, conversationId, initialDraft 
   useEffect(() => {
     const list = messageListRef.current;
     if (!list) return;
-    list.scrollTop = list.scrollHeight;
+    if (shouldFollowMessagesRef.current) {
+      list.scrollTop = list.scrollHeight;
+      setShowJumpToLatest(false);
+    } else {
+      setShowJumpToLatest(messages.length > 0);
+    }
   }, [messages.length, streamingReply, busy]);
+
+  useEffect(() => {
+    const composer = composerRef.current;
+    if (!composer) return;
+    composer.style.height = 'auto';
+    composer.style.height = `${Math.min(composer.scrollHeight, 160)}px`;
+  }, [draft]);
 
   async function sendMessage(rawMessage: string, retry = false) {
     const message = rawMessage.trim();
@@ -160,6 +178,7 @@ export default function Chat({ path, name, echoId, conversationId, initialDraft 
           },
         ].slice(-200));
         setDraft('');
+        setVoiceResetKey(value => value + 1);
         setFailedMessage('');
         return;
       }
@@ -182,6 +201,7 @@ export default function Chat({ path, name, echoId, conversationId, initialDraft 
       }
       setStreamingReply('');
       setDraft('');
+      setVoiceResetKey(value => value + 1);
       setFailedMessage('');
     } catch (cause) {
       if (isUnauthorizedError(cause)) {
@@ -199,6 +219,49 @@ export default function Chat({ path, name, echoId, conversationId, initialDraft 
   function send(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     void sendMessage(draft);
+  }
+
+  function handleComposerKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
+    const usesTouchKeyboard = window.matchMedia('(hover: none) and (pointer: coarse)').matches;
+    if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing && !usesTouchKeyboard) {
+      event.preventDefault();
+      void sendMessage(draft);
+    }
+  }
+
+  function handleMessageScroll() {
+    const list = messageListRef.current;
+    if (!list) return;
+    const isNearLatest = list.scrollHeight - list.scrollTop - list.clientHeight < 96;
+    shouldFollowMessagesRef.current = isNearLatest;
+    setShowJumpToLatest(!isNearLatest);
+  }
+
+  function jumpToLatest() {
+    const list = messageListRef.current;
+    if (!list) return;
+    shouldFollowMessagesRef.current = true;
+    const behavior = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth';
+    list.scrollTo({ top: list.scrollHeight, behavior });
+    setShowJumpToLatest(false);
+  }
+
+  function useSuggestedPrompt(prompt: string) {
+    setDraft(prompt);
+    composerRef.current?.focus();
+  }
+
+  function appendTranscript(transcript: string) {
+    setDraft(current => current.trim()
+      ? `${current.replace(/\s+$/, '')}\n${transcript}`
+      : transcript);
+    setNotice('Transcript added. Review and edit it before sending.');
+    window.requestAnimationFrame(() => {
+      const composer = composerRef.current;
+      if (!composer) return;
+      composer.focus();
+      composer.setSelectionRange(composer.value.length, composer.value.length);
+    });
   }
 
   async function confirmTaskProposal(proposal: TaskProposal) {
@@ -293,53 +356,65 @@ export default function Chat({ path, name, echoId, conversationId, initialDraft 
   }
 
   const visibleMessages = messages.filter(message => message.content.toLowerCase().includes(historySearch.trim().toLowerCase()));
+  const voiceRecordingActive = voicePhase === 'requesting' || voicePhase === 'recording' || voicePhase === 'transcribing';
 
   return <section className="chat card chat-v9 echo-chat-card" aria-label={`Chat with ${name}`}>
-    <div className="echo-chat-header">
-      <div><div className="echo-chat-heading"><span className="echo-chat-presence" /> Chat with {name} <span className="echo-muted">· AI assistant</span></div>
-        <p>{echoId ? 'Completed AI replies are saved privately. Proposed task actions are saved only after you confirm them.' : 'This public chat is not saved to the ECHO owner’s chat history.'}</p></div>
-      {echoId && conversationId ? <button className="echo-button echo-button-secondary" type="button" disabled={busy || loading || deleting} onClick={() => void deleteConversation()}>{deleting ? 'Deleting…' : 'Delete chat'}</button> : null}
-    </div>
+    <h1 className="echo-visually-hidden">Chat with {name}</h1>
+    {echoId && conversationId ? <div className="echo-chat-header">
+      <button className="echo-button echo-button-secondary" type="button" disabled={busy || loading || deleting} onClick={() => void deleteConversation()}>{deleting ? 'Deleting…' : 'Delete chat'}</button>
+    </div> : null}
     <div className="echo-chat-tools">
-      {echoId ? <label htmlFor="chat-history-search">Search saved messages<input id="chat-history-search" type="search" value={historySearch} onChange={event => setHistorySearch(event.target.value)} placeholder="Search this ECHO history" /></label> : null}
-      {echoId ? <Link href="/workspace?tab=documents">Add a document to ECHO Brain ↗</Link> : null}
+      {echoId ? <label htmlFor="chat-history-search">Search messages<input id="chat-history-search" type="search" value={historySearch} onChange={event => setHistorySearch(event.target.value)} placeholder="Search this conversation" /></label> : null}
     </div>
-    <div ref={messageListRef} className="messages echo-chat-messages" role="log" aria-live="polite" aria-relevant="additions">
-      {loading ? <div className="echo-chat-empty" role="status">Loading conversation…</div> : null}
-      {!loading && messages.length === 0 ? <div className="echo-chat-empty">Start a conversation with your ECHO.</div> : null}
-      {!loading && messages.length > 0 && !visibleMessages.length ? <div className="echo-chat-empty">No messages match that search.</div> : null}
-      {visibleMessages.map((message, index) => <div key={`${message.role}-${index}`} className={`chat-v12-message ${message.role} echo-chat-message`}>
-        <div className={`bubble ${message.role}`}>{message.role === 'assistant' ? <MarkdownContent content={message.content} /> : message.content}</div>
-        {message.role === 'assistant' ? <button className="echo-copy-button" type="button" onClick={() => void copyResponse(message.content)}>Copy response</button> : null}
-        {message.taskProposal ? <section className="echo-task-proposal" aria-label="Task proposal">
-          <strong>Proposed task</strong>
-          <p>{message.taskProposal.title}</p>
-          <p>{message.taskProposal.dueAt ? `Due ${new Date(message.taskProposal.dueAt).toLocaleDateString()}` : 'No due date'}</p>
-          <p>Saving creates a task only. Reminder notifications are unavailable.</p>
-          <div>
-            <button type="button" className="echo-button echo-button-primary" disabled={Boolean(savingTaskId)} onClick={() => void confirmTaskProposal(message.taskProposal!)}>{savingTaskId === message.taskProposal.id ? 'Saving…' : 'Confirm and create task'}</button>
-            <button type="button" className="echo-button echo-button-secondary" disabled={Boolean(savingTaskId)} onClick={() => dismissTaskProposal(message.taskProposal!.id)}>Cancel</button>
+    <div className="echo-chat-scroll-wrap">
+      <div ref={messageListRef} onScroll={handleMessageScroll} className="messages echo-chat-messages" role="log" aria-live="polite" aria-relevant="additions">
+        {loading ? <div className="echo-chat-empty" role="status">Loading conversation…</div> : null}
+        {!loading && messages.length === 0 ? <div className="echo-chat-welcome">
+          <h2>What can I help you with today?</h2>
+          <p>Ask ECHO, or start with one of these.</p>
+          <div className="echo-chat-suggestions">
+            {[
+              'Plan my day.',
+              'Help me with a task.',
+              'Summarize a document.',
+              'What do you know about me?',
+            ].map(prompt => <button key={prompt} type="button" onClick={() => useSuggestedPrompt(prompt)}>{prompt}</button>)}
           </div>
-        </section> : null}
-        {message.role === 'assistant' && message.sources && message.sources.length > 0 ? <details className="chat-v12-knowledge">
-          <summary>Context sources considered ({message.sources.length})</summary>
-          <ul>{message.sources.map(source => <li key={source.id}>{source.title}</li>)}</ul>
-          <p>These knowledge records or documents were included as context. They are not independently verified citations or proof that every claim is correct.</p>
-        </details> : null}
-      </div>)}
-      {busy || streamingReply ? <div className="bubble assistant echo-thinking" role={busy ? 'status' : 'log'} aria-live="polite">
-        {streamingReply ? <MarkdownContent content={streamingReply} /> : 'Thinking…'}
-      </div> : null}
+        </div> : null}
+        {!loading && messages.length > 0 && !visibleMessages.length ? <div className="echo-chat-empty">No messages match that search.</div> : null}
+        {visibleMessages.map((message, index) => <div key={`${message.role}-${index}`} className={`chat-v12-message ${message.role} echo-chat-message`}>
+          <div className={`bubble ${message.role}`}>{message.role === 'assistant' ? <MarkdownContent content={message.content} /> : message.content}</div>
+          {message.role === 'assistant' ? <div className="echo-chat-message-actions">
+            <button className="echo-copy-button" type="button" onClick={() => void copyResponse(message.content)}>Copy response</button>
+            <Voice speakText={message.content} privateChat={Boolean(echoId)} />
+          </div> : null}
+          {message.taskProposal ? <section className="echo-task-proposal" aria-label="Task proposal">
+            <strong>Proposed task</strong>
+            <p>{message.taskProposal.title}</p>
+            <p>{message.taskProposal.dueAt ? `Due ${new Date(message.taskProposal.dueAt).toLocaleDateString()}` : 'No due date'}</p>
+            <p>Saving creates a task only. Reminder notifications are unavailable.</p>
+            <div>
+              <button type="button" className="echo-button echo-button-primary" disabled={Boolean(savingTaskId)} onClick={() => void confirmTaskProposal(message.taskProposal!)}>{savingTaskId === message.taskProposal.id ? 'Saving…' : 'Confirm and create task'}</button>
+              <button type="button" className="echo-button echo-button-secondary" disabled={Boolean(savingTaskId)} onClick={() => dismissTaskProposal(message.taskProposal!.id)}>Cancel</button>
+            </div>
+          </section> : null}
+          {message.role === 'assistant' && message.sources && message.sources.length > 0 ? <details className="chat-v12-knowledge">
+            <summary>Context sources considered ({message.sources.length})</summary>
+            <ul>{message.sources.map(source => <li key={source.id}>{source.title}</li>)}</ul>
+            <p>These knowledge records or documents were included as context. They are not independently verified citations or proof that every claim is correct.</p>
+          </details> : null}
+        </div>)}
+        {busy || streamingReply ? <div className="bubble assistant echo-thinking" role={busy ? 'status' : 'log'} aria-live="polite">
+          {streamingReply ? <MarkdownContent content={streamingReply} /> : 'Thinking…'}
+        </div> : null}
+      </div>
+      {showJumpToLatest ? <button type="button" className="echo-jump-to-latest" onClick={jumpToLatest}>Jump to latest</button> : null}
     </div>
-    <p className="echo-attachment-note">Uploaded files are stored as private ECHO Brain knowledge (TXT, MD, PDF or DOCX; up to 2 MB). They are not sent until you ask ECHO about them.</p>
-    {error ? <p className="error" role="alert">{error}</p> : null}
-    {failedMessage ? <button className="echo-button echo-button-secondary echo-retry-button" type="button" disabled={busy} onClick={() => void sendMessage(failedMessage, true)}>Retry response</button> : null}
-    {notice ? <p className="voice-status" role="status">{notice}</p> : null}
-    <Voice
-      onTranscript={setDraft}
-      speakText={[...messages].reverse().find(message => message.role === 'assistant')?.content || ''}
-      privateChat={Boolean(echoId)}
-    />
+    <div className="echo-chat-feedback">
+      {error ? <p className="error" role="alert">{error}</p> : null}
+      {failedMessage ? <button className="echo-button echo-button-secondary echo-retry-button" type="button" disabled={busy} onClick={() => void sendMessage(failedMessage, true)}>Retry response</button> : null}
+      {notice ? <p className="voice-status" role="status">{notice}</p> : null}
+    </div>
     {echoId ? <input
       ref={fileInputRef}
       className="echo-chat-file-input"
@@ -349,11 +424,37 @@ export default function Chat({ path, name, echoId, conversationId, initialDraft 
       onChange={event => void uploadDocument(event)}
     /> : null}
     <form onSubmit={send} className="chat-form echo-chat-form">
-      <input aria-label="Message" autoComplete="off" maxLength={2000} value={draft} onChange={event => setDraft(event.target.value)} placeholder="Ask ECHO anything…" />
-      {echoId ? <button className="echo-button echo-button-secondary" type="button" disabled={busy || loading || deleting || uploadingDocument} onClick={() => fileInputRef.current?.click()} aria-label={uploadingDocument ? 'Uploading private document' : 'Attach private document'}>
-        {uploadingDocument ? 'Adding…' : 'Attach'}
-      </button> : null}
-      <button className="echo-button echo-button-primary" type="submit" disabled={busy || loading || deleting || uploadingDocument || !draft.trim()}>{busy ? 'Sending…' : 'Send'}</button>
+      <div className={`echo-composer-main ${voiceRecordingActive ? 'is-recording' : ''}`}>
+        <AttachmentMenu
+          canAddToBrain={Boolean(echoId)}
+          disabled={busy || loading || deleting}
+          uploading={uploadingDocument}
+          hidden={voiceRecordingActive}
+          onAddToBrain={() => fileInputRef.current?.click()}
+        />
+        <textarea
+          ref={composerRef}
+          aria-label="Message"
+          hidden={voiceRecordingActive}
+          autoComplete="off"
+          maxLength={2000}
+          rows={1}
+          value={draft}
+          onChange={event => setDraft(event.target.value)}
+          onKeyDown={handleComposerKeyDown}
+          placeholder="Ask ECHO anything..."
+        />
+        {echoId ? <VoiceRecorder
+          disabled={busy || loading || deleting || uploadingDocument}
+          onTranscript={appendTranscript}
+          onPhaseChange={setVoicePhase}
+          resetKey={voiceResetKey}
+          expanded={voiceRecordingActive}
+        /> : null}
+        <button className="echo-button echo-button-primary echo-send-button" type="submit" hidden={voiceRecordingActive} disabled={busy || loading || deleting || uploadingDocument || !draft.trim()} aria-label={busy ? 'Sending message' : 'Send'} title={busy ? 'Sending message' : 'Send message'} aria-busy={busy}>
+          {busy ? <span className="echo-composer-spinner" aria-hidden="true" /> : <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 19V5m-6 6 6-6 6 6" /></svg>}
+        </button>
+      </div>
     </form>
   </section>;
 }

@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 
 const echoId = 'a4d48a56-20c0-4bfc-8794-7712c3fc97da';
 let taskRecords: Array<Record<string, unknown>> = [];
@@ -6,7 +6,90 @@ let memoryRecords: Array<Record<string, unknown>> = [];
 let documentRecords: Array<Record<string, unknown>> = [];
 let conversationRecords: Array<Record<string, unknown>> = [];
 let chatRequests: Array<Record<string, unknown>> = [];
+let transcriptionRequests: Array<Record<string, unknown>> = [];
+let speechRequests: Array<Record<string, unknown>> = [];
 let failNextChatResponse = false;
+
+async function installVoiceMocks(page: Page, permissionDenied = false) {
+  await page.addInitScript((denied) => {
+    const testWindow = window as Window & {
+      __voiceTrackStopCount?: number;
+      __voiceAudioPlayCount?: number;
+    };
+    testWindow.__voiceTrackStopCount = 0;
+    testWindow.__voiceAudioPlayCount = 0;
+
+    Object.defineProperty(navigator, 'mediaDevices', {
+      configurable: true,
+      value: {
+        getUserMedia: async () => {
+          if (denied) throw new DOMException('Microphone permission denied', 'NotAllowedError');
+          const track = { stop: () => { testWindow.__voiceTrackStopCount = (testWindow.__voiceTrackStopCount || 0) + 1; } };
+          return { getTracks: () => [track] };
+        },
+      },
+    });
+
+    class MockMediaRecorder {
+      static isTypeSupported(type: string) {
+        return type === 'audio/webm;codecs=opus';
+      }
+
+      state = 'inactive';
+      mimeType = 'audio/webm;codecs=opus';
+      ondataavailable: ((event: BlobEvent) => void) | null = null;
+      onstop: (() => void) | null = null;
+      onerror: (() => void) | null = null;
+
+      constructor(_stream: MediaStream, options?: MediaRecorderOptions) {
+        this.mimeType = options?.mimeType || this.mimeType;
+      }
+
+      start() {
+        this.state = 'recording';
+      }
+
+      stop() {
+        if (this.state === 'inactive') return;
+        this.state = 'inactive';
+        this.ondataavailable?.({ data: new Blob(['mock audio'], { type: this.mimeType }) } as BlobEvent);
+        this.onstop?.();
+      }
+    }
+
+    class MockAudioContext {
+      async decodeAudioData() {
+        const samples = new Float32Array(4800).fill(0.1);
+        return {
+          numberOfChannels: 1,
+          length: samples.length,
+          sampleRate: 48_000,
+          getChannelData: () => samples,
+        };
+      }
+
+      async close() {}
+    }
+
+    class MockAudio {
+      onended: (() => void) | null = null;
+      onerror: (() => void) | null = null;
+      preload = 'auto';
+
+      constructor(_url: string) {}
+
+      async play() {
+        testWindow.__voiceAudioPlayCount = (testWindow.__voiceAudioPlayCount || 0) + 1;
+      }
+
+      pause() {}
+    }
+
+    Object.defineProperty(window, 'MediaRecorder', { configurable: true, value: MockMediaRecorder });
+    Object.defineProperty(window, 'AudioContext', { configurable: true, value: MockAudioContext });
+    Object.defineProperty(window, 'Audio', { configurable: true, value: MockAudio });
+  }, permissionDenied);
+}
 
 test.beforeEach(async ({ page }) => {
   taskRecords = [];
@@ -14,6 +97,8 @@ test.beforeEach(async ({ page }) => {
   documentRecords = [];
   conversationRecords = [];
   chatRequests = [];
+  transcriptionRequests = [];
+  speechRequests = [];
   failNextChatResponse = false;
   await page.route('**/api/v1/**', async route => {
     const request = route.request();
@@ -73,6 +158,14 @@ test.beforeEach(async ({ page }) => {
         });
       }
       return route.fulfill({ json: { reply: 'This is a private ECHO response.', demo: false, sources: [] } });
+    }
+    if (path.endsWith('/avatar/transcribe') && request.method() === 'POST') {
+      transcriptionRequests.push({ contentType: request.headers()['content-type'] });
+      return route.fulfill({ json: { text: 'transcribed words' } });
+    }
+    if (path.endsWith('/avatar/speech') && request.method() === 'POST') {
+      speechRequests.push(request.postDataJSON());
+      return route.fulfill({ contentType: 'audio/wav', body: Buffer.from('mock wav audio') });
     }
     if (path.endsWith(`/studio/${echoId}/uploaded-documents`)) {
       if (request.method() === 'GET') return route.fulfill({ json: documentRecords });
@@ -137,7 +230,8 @@ test('sign-in lands directly in the chat-first workspace', async ({ page }) => {
   await page.getByRole('button', { name: /Sign in/ }).click();
 
   await expect(page).toHaveURL(/\/chat/);
-  await expect(page.getByRole('heading', { name: 'Chat' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Chat with Test ECHO' })).toBeAttached();
+  await expect(page.getByRole('textbox', { name: 'Message' })).toBeVisible();
 });
 
 test('dashboard opens a private ECHO chat with the question ready for review', async ({ page }) => {
@@ -174,6 +268,125 @@ test('new chat creates an isolated conversation and sends its conversation id', 
   await expect(page.getByRole('navigation', { name: 'Saved conversations' }).getByRole('button')).toHaveCount(2);
 });
 
+test('voice transcript is editable and only sends after the user submits it', async ({ page }) => {
+  await installVoiceMocks(page);
+  await page.goto(`/chat?echoId=${echoId}`, { waitUntil: 'domcontentloaded' });
+  const composer = page.getByRole('textbox', { name: 'Message' });
+  await composer.fill('My note');
+  await page.getByRole('button', { name: 'Start voice recording' }).click();
+  await expect(page.locator('.echo-recorder-status')).toContainText('Recording 00:00');
+  await expect(composer).toBeHidden();
+  await expect(page.getByRole('button', { name: 'Add content' })).toBeHidden();
+  await page.getByRole('button', { name: 'Stop voice recording' }).click();
+
+  await expect(composer).toHaveValue('My note\ntranscribed words');
+  await expect(composer).toBeVisible();
+  await expect(page.locator('.echo-transcript-ready')).toContainText('Transcript added');
+  expect(transcriptionRequests).toHaveLength(1);
+  expect(transcriptionRequests[0]?.contentType).toContain('multipart/form-data');
+  expect(chatRequests).toHaveLength(0);
+  expect(await page.evaluate(() => (window as Window & { __voiceTrackStopCount?: number }).__voiceTrackStopCount)).toBe(1);
+
+  await composer.fill('Edited transcript');
+  await composer.press('Enter');
+  await expect(page.getByText('This is a private ECHO response.')).toBeVisible();
+  expect(chatRequests[0]?.message).toBe('Edited transcript');
+});
+
+test('cancel stops the microphone and does not upload the recording', async ({ page }) => {
+  await installVoiceMocks(page);
+  await page.goto(`/chat?echoId=${echoId}`, { waitUntil: 'domcontentloaded' });
+  const composer = page.getByRole('textbox', { name: 'Message' });
+  await composer.fill('Keep this draft.');
+  await page.getByRole('button', { name: 'Start voice recording' }).click();
+  await expect(page.locator('.echo-recorder-status')).toContainText('Recording');
+  await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+
+  await expect(page.getByRole('button', { name: 'Start voice recording' })).toBeVisible();
+  await expect(composer).toHaveValue('Keep this draft.');
+  expect(transcriptionRequests).toHaveLength(0);
+  expect(await page.evaluate(() => (window as Window & { __voiceTrackStopCount?: number }).__voiceTrackStopCount)).toBe(1);
+});
+
+test('microphone permission denial leaves typing available', async ({ page }) => {
+  await installVoiceMocks(page, true);
+  await page.goto(`/chat?echoId=${echoId}`, { waitUntil: 'domcontentloaded' });
+  await page.getByRole('button', { name: 'Start voice recording' }).click();
+  await expect(page.locator('.echo-recorder-error')).toContainText('Microphone permission was denied');
+
+  const composer = page.getByRole('textbox', { name: 'Message' });
+  await composer.fill('I can still type.');
+  await composer.press('Enter');
+  await expect(page.getByText('This is a private ECHO response.')).toBeVisible();
+  expect(chatRequests[0]?.message).toBe('I can still type.');
+});
+
+test('recording automatically stops at the 30-second limit', async ({ page }) => {
+  await page.clock.install();
+  await installVoiceMocks(page);
+  await page.goto(`/chat?echoId=${echoId}`, { waitUntil: 'domcontentloaded' });
+  await page.getByRole('button', { name: 'Start voice recording' }).click();
+  await expect(page.locator('.echo-recorder-status')).toContainText('Recording');
+
+  await page.clock.fastForward(30_000);
+  await expect(page.locator('.echo-transcript-ready')).toContainText('Transcript added');
+  expect(transcriptionRequests).toHaveLength(1);
+  expect(await page.evaluate(() => (window as Window & { __voiceTrackStopCount?: number }).__voiceTrackStopCount)).toBe(1);
+});
+
+test('speaker controls use the saved Settings voice and can stop playback', async ({ page }) => {
+  await installVoiceMocks(page);
+  await page.goto('/settings', { waitUntil: 'domcontentloaded' });
+  await page.getByRole('combobox', { name: 'Voice', exact: true }).selectOption('bf_emma');
+  await expect(page.getByRole('status')).toContainText('Voice preference saved in this browser.');
+
+  await page.goto(`/chat?echoId=${echoId}`, { waitUntil: 'domcontentloaded' });
+  await page.getByRole('textbox', { name: 'Message' }).fill('Speak a reply.');
+  await page.getByRole('button', { name: 'Send' }).click();
+  await expect(page.getByText('This is a private ECHO response.')).toBeVisible();
+  await page.getByRole('button', { name: 'Play response audio' }).click();
+
+  await expect(page.getByRole('button', { name: 'Stop response audio' })).toBeVisible();
+  expect(speechRequests).toHaveLength(1);
+  expect(speechRequests[0]?.voice).toBe('bf_emma');
+  await page.getByRole('button', { name: 'Stop response audio' }).click();
+  await expect(page.getByRole('button', { name: 'Play response audio' })).toBeVisible();
+});
+
+test('Enter sends while Shift+Enter adds a line to the composer', async ({ page }) => {
+  await page.goto(`/chat?echoId=${echoId}`, { waitUntil: 'domcontentloaded' });
+  const composer = page.getByRole('textbox', { name: 'Message' });
+  await composer.fill('First line');
+  await composer.press('Shift+Enter');
+  await composer.type('Second line');
+  await expect(composer).toHaveValue('First line\nSecond line');
+  await composer.press('Enter');
+
+  await expect(page.getByText('This is a private ECHO response.')).toBeVisible();
+  expect(chatRequests[0]?.message).toBe('First line\nSecond line');
+});
+
+test('touch keyboards keep Enter multiline instead of sending', async ({ page }) => {
+  await page.addInitScript(() => {
+    const nativeMatchMedia = window.matchMedia.bind(window);
+    window.matchMedia = query => {
+      const result = nativeMatchMedia(query);
+      if (query === '(hover: none) and (pointer: coarse)') {
+        Object.defineProperty(result, 'matches', { configurable: true, value: true });
+      }
+      return result;
+    };
+  });
+  await page.goto(`/chat?echoId=${echoId}`, { waitUntil: 'domcontentloaded' });
+  const composer = page.getByRole('textbox', { name: 'Message' });
+  await composer.fill('First line');
+  await composer.press('Enter');
+  await composer.type('Second line');
+
+  await expect(composer).toHaveValue('First line\nSecond line');
+  expect(chatRequests).toHaveLength(0);
+});
+
 test('natural-language task requests require confirmation and save through the task API', async ({ page }) => {
   await page.goto(`/chat?echoId=${echoId}`, { waitUntil: 'domcontentloaded' });
   await page.getByRole('textbox', { name: 'Message' }).fill('Remind me to submit my application tomorrow.');
@@ -193,6 +406,12 @@ test('natural-language task requests require confirmation and save through the t
 
 test('chat uploads documents as private ECHO Brain knowledge', async ({ page }) => {
   await page.goto(`/chat?echoId=${echoId}`, { waitUntil: 'domcontentloaded' });
+  await page.getByRole('button', { name: 'Add content' }).click();
+  const menu = page.getByRole('menu', { name: 'Add content' });
+  await expect(menu).toBeVisible();
+  await expect(menu.getByRole('menuitem', { name: /Attach to this conversation/ })).toBeDisabled();
+  await expect(menu.getByRole('menuitem', { name: /Use an existing document/ })).toBeDisabled();
+  await menu.getByRole('menuitem', { name: /Add to ECHO Brain/ }).click();
   await page.getByLabel('Choose a private document to upload').setInputFiles({
     name: 'resume.txt',
     mimeType: 'text/plain',
@@ -203,6 +422,33 @@ test('chat uploads documents as private ECHO Brain knowledge', async ({ page }) 
   expect(documentRecords[0]?.visibility).toBe('private');
 });
 
+test('attachment menu supports keyboard navigation and accurately disables unsupported actions', async ({ page }) => {
+  await page.goto(`/chat?echoId=${echoId}`, { waitUntil: 'domcontentloaded' });
+  const trigger = page.getByRole('button', { name: 'Add content' });
+  await expect(trigger).toBeEnabled();
+  await trigger.focus();
+  await page.keyboard.press('Enter');
+
+  const menu = page.getByRole('menu', { name: 'Add content' });
+  const brainAction = menu.getByRole('menuitem', { name: /Add to ECHO Brain/ });
+  await expect(menu).toBeVisible();
+  await expect(brainAction).toBeFocused();
+  await expect(menu.getByRole('menuitem', { name: /Attach to this conversation/ })).toBeDisabled();
+  await page.keyboard.press('Escape');
+
+  await expect(menu).toBeHidden();
+  await expect(trigger).toBeFocused();
+});
+
+test('empty chat suggestions fill the composer without sending a message', async ({ page }) => {
+  await page.goto(`/chat?echoId=${echoId}`, { waitUntil: 'domcontentloaded' });
+
+  await expect(page.getByRole('heading', { name: 'What can I help you with today?' })).toBeVisible();
+  await page.getByRole('button', { name: 'Summarize a document.' }).click();
+  await expect(page.getByRole('textbox', { name: 'Message' })).toHaveValue('Summarize a document.');
+  expect(chatRequests).toHaveLength(0);
+});
+
 test('chat reports failures and retries without duplicating the user message', async ({ page }) => {
   failNextChatResponse = true;
   await page.goto(`/chat?echoId=${echoId}`, { waitUntil: 'domcontentloaded' });
@@ -210,6 +456,7 @@ test('chat reports failures and retries without duplicating the user message', a
   await message.fill('Help me think this through.');
   await page.getByRole('button', { name: 'Send' }).click();
   await expect(page.locator('.echo-chat-page .error')).toContainText('temporarily unavailable');
+  await expect(message).toHaveValue('Help me think this through.');
   await page.getByRole('button', { name: 'Retry response' }).click();
   await expect(page.getByText('This is a private ECHO response.')).toBeVisible();
   await expect(page.locator('.echo-chat-message.user')).toHaveCount(1);

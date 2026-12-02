@@ -127,9 +127,6 @@ export default function ChatPage() {
   return <Layout loggedIn>
     <Head><title>Chat | ECHO</title><meta name="description" content="Chat with ECHO using your private saved knowledge and authorized documents." /></Head>
     <main className="echo-page echo-chat-page">
-      <header className="echo-page-heading">
-        <div><span className="echo-overline">YOUR PRIVATE ASSISTANT</span><h1>Chat</h1><p>Ask ECHO about your approved knowledge, documents, and tasks. Replies use your real saved context.</p></div>
-      </header>
       {error ? <p className="error" role="alert">{error}</p> : null}
       {loading ? <p className="echo-muted" role="status">Loading your conversations…</p> : null}
       {!loading && profiles.length === 0 ? <section className="echo-empty-card">

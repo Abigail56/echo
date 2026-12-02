@@ -42,6 +42,11 @@ async def guard_writes(request: Request, call_next):
             and request.url.path == "/api/v1/avatar/live/avatars/image"
             and content_type == "multipart/form-data"
         )
+        is_voice_transcription = (
+            request.method == "POST"
+            and request.url.path == "/api/v1/avatar/transcribe"
+            and content_type == "multipart/form-data"
+        )
         is_document_import = (
             request.method == "POST"
             and request.url.path.startswith("/api/v1/studio/")
@@ -53,6 +58,7 @@ async def guard_writes(request: Request, call_next):
             or is_liveavatar_image
             or is_document_upload
             or is_document_import
+            or is_voice_transcription
         ):
             return JSONResponse(status_code=415, content={"detail": "JSON required"})
     return await call_next(request)

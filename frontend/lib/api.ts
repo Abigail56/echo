@@ -49,6 +49,41 @@ export async function apiResponseError(response: Response, fallback: string): Pr
   return new ApiResponseError(`${apiErrorMessage(payload, fallback)} (HTTP ${response.status})`, response.status);
 }
 
+export async function transcribeVoiceRecording(recording: Blob, signal: AbortSignal): Promise<string> {
+  const form = new FormData();
+  form.append('audio', recording, 'recording.wav');
+  const response = await fetch(`${API_BASE_URL}/avatar/transcribe`, {
+    method: 'POST',
+    credentials: 'include',
+    body: form,
+    signal,
+  });
+  if (!response.ok) throw await apiResponseError(response, 'Voice transcription failed');
+  const payload: unknown = await response.json();
+  if (
+    !payload
+    || typeof payload !== 'object'
+    || !('text' in payload)
+    || typeof payload.text !== 'string'
+    || !payload.text.trim()
+  ) {
+    throw new Error('Transcription returned no words. Try recording again or type your message.');
+  }
+  return payload.text.trim();
+}
+
+export async function synthesizeVoice(text: string, voice: string, signal: AbortSignal): Promise<Blob> {
+  const response = await fetch(`${API_BASE_URL}/avatar/speech`, {
+    method: 'POST',
+    credentials: 'include',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ text, voice }),
+    signal,
+  });
+  if (!response.ok) throw await apiResponseError(response, 'Local voice generation failed');
+  return response.blob();
+}
+
 export async function uploadAvatarPhoto(photo: File, presentation: 'female' | 'male'): Promise<{ status: string; progress: number; model_available: boolean; source: string }> {
   const bytes = new Uint8Array(await photo.arrayBuffer());
   let binary = '';
