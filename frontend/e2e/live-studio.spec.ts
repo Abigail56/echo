@@ -230,7 +230,8 @@ test('sign-in lands directly in the chat-first workspace', async ({ page }) => {
   await page.getByRole('button', { name: /Sign in/ }).click();
 
   await expect(page).toHaveURL(/\/chat/);
-  await expect(page.getByRole('heading', { name: 'Chat with Test ECHO' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Chat with Test ECHO' })).toBeAttached();
+  await expect(page.getByRole('textbox', { name: 'Message' })).toBeVisible();
 });
 
 test('dashboard opens a private ECHO chat with the question ready for review', async ({ page }) => {
@@ -274,9 +275,12 @@ test('voice transcript is editable and only sends after the user submits it', as
   await composer.fill('My note');
   await page.getByRole('button', { name: 'Start voice recording' }).click();
   await expect(page.locator('.echo-recorder-status')).toContainText('Recording 00:00');
+  await expect(composer).toBeHidden();
+  await expect(page.getByRole('button', { name: 'Add content' })).toBeHidden();
   await page.getByRole('button', { name: 'Stop voice recording' }).click();
 
   await expect(composer).toHaveValue('My note\ntranscribed words');
+  await expect(composer).toBeVisible();
   await expect(page.locator('.echo-transcript-ready')).toContainText('Transcript added');
   expect(transcriptionRequests).toHaveLength(1);
   expect(transcriptionRequests[0]?.contentType).toContain('multipart/form-data');
@@ -292,11 +296,14 @@ test('voice transcript is editable and only sends after the user submits it', as
 test('cancel stops the microphone and does not upload the recording', async ({ page }) => {
   await installVoiceMocks(page);
   await page.goto(`/chat?echoId=${echoId}`, { waitUntil: 'domcontentloaded' });
+  const composer = page.getByRole('textbox', { name: 'Message' });
+  await composer.fill('Keep this draft.');
   await page.getByRole('button', { name: 'Start voice recording' }).click();
   await expect(page.locator('.echo-recorder-status')).toContainText('Recording');
   await page.getByRole('button', { name: 'Cancel', exact: true }).click();
 
   await expect(page.getByRole('button', { name: 'Start voice recording' })).toBeVisible();
+  await expect(composer).toHaveValue('Keep this draft.');
   expect(transcriptionRequests).toHaveLength(0);
   expect(await page.evaluate(() => (window as Window & { __voiceTrackStopCount?: number }).__voiceTrackStopCount)).toBe(1);
 });
@@ -359,6 +366,27 @@ test('Enter sends while Shift+Enter adds a line to the composer', async ({ page 
   expect(chatRequests[0]?.message).toBe('First line\nSecond line');
 });
 
+test('touch keyboards keep Enter multiline instead of sending', async ({ page }) => {
+  await page.addInitScript(() => {
+    const nativeMatchMedia = window.matchMedia.bind(window);
+    window.matchMedia = query => {
+      const result = nativeMatchMedia(query);
+      if (query === '(hover: none) and (pointer: coarse)') {
+        Object.defineProperty(result, 'matches', { configurable: true, value: true });
+      }
+      return result;
+    };
+  });
+  await page.goto(`/chat?echoId=${echoId}`, { waitUntil: 'domcontentloaded' });
+  const composer = page.getByRole('textbox', { name: 'Message' });
+  await composer.fill('First line');
+  await composer.press('Enter');
+  await composer.type('Second line');
+
+  await expect(composer).toHaveValue('First line\nSecond line');
+  expect(chatRequests).toHaveLength(0);
+});
+
 test('natural-language task requests require confirmation and save through the task API', async ({ page }) => {
   await page.goto(`/chat?echoId=${echoId}`, { waitUntil: 'domcontentloaded' });
   await page.getByRole('textbox', { name: 'Message' }).fill('Remind me to submit my application tomorrow.');
@@ -378,6 +406,12 @@ test('natural-language task requests require confirmation and save through the t
 
 test('chat uploads documents as private ECHO Brain knowledge', async ({ page }) => {
   await page.goto(`/chat?echoId=${echoId}`, { waitUntil: 'domcontentloaded' });
+  await page.getByRole('button', { name: 'Add content' }).click();
+  const menu = page.getByRole('menu', { name: 'Add content' });
+  await expect(menu).toBeVisible();
+  await expect(menu.getByRole('menuitem', { name: /Attach to this conversation/ })).toBeDisabled();
+  await expect(menu.getByRole('menuitem', { name: /Use an existing document/ })).toBeDisabled();
+  await menu.getByRole('menuitem', { name: /Add to ECHO Brain/ }).click();
   await page.getByLabel('Choose a private document to upload').setInputFiles({
     name: 'resume.txt',
     mimeType: 'text/plain',
@@ -388,6 +422,33 @@ test('chat uploads documents as private ECHO Brain knowledge', async ({ page }) 
   expect(documentRecords[0]?.visibility).toBe('private');
 });
 
+test('attachment menu supports keyboard navigation and accurately disables unsupported actions', async ({ page }) => {
+  await page.goto(`/chat?echoId=${echoId}`, { waitUntil: 'domcontentloaded' });
+  const trigger = page.getByRole('button', { name: 'Add content' });
+  await expect(trigger).toBeEnabled();
+  await trigger.focus();
+  await page.keyboard.press('Enter');
+
+  const menu = page.getByRole('menu', { name: 'Add content' });
+  const brainAction = menu.getByRole('menuitem', { name: /Add to ECHO Brain/ });
+  await expect(menu).toBeVisible();
+  await expect(brainAction).toBeFocused();
+  await expect(menu.getByRole('menuitem', { name: /Attach to this conversation/ })).toBeDisabled();
+  await page.keyboard.press('Escape');
+
+  await expect(menu).toBeHidden();
+  await expect(trigger).toBeFocused();
+});
+
+test('empty chat suggestions fill the composer without sending a message', async ({ page }) => {
+  await page.goto(`/chat?echoId=${echoId}`, { waitUntil: 'domcontentloaded' });
+
+  await expect(page.getByRole('heading', { name: 'What can I help you with today?' })).toBeVisible();
+  await page.getByRole('button', { name: 'Summarize a document.' }).click();
+  await expect(page.getByRole('textbox', { name: 'Message' })).toHaveValue('Summarize a document.');
+  expect(chatRequests).toHaveLength(0);
+});
+
 test('chat reports failures and retries without duplicating the user message', async ({ page }) => {
   failNextChatResponse = true;
   await page.goto(`/chat?echoId=${echoId}`, { waitUntil: 'domcontentloaded' });
@@ -395,6 +456,7 @@ test('chat reports failures and retries without duplicating the user message', a
   await message.fill('Help me think this through.');
   await page.getByRole('button', { name: 'Send' }).click();
   await expect(page.locator('.echo-chat-page .error')).toContainText('temporarily unavailable');
+  await expect(message).toHaveValue('Help me think this through.');
   await page.getByRole('button', { name: 'Retry response' }).click();
   await expect(page.getByText('This is a private ECHO response.')).toBeVisible();
   await expect(page.locator('.echo-chat-message.user')).toHaveCount(1);

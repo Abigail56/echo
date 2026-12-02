@@ -7,7 +7,7 @@ import {
   selectRecordingMimeType,
 } from '../lib/voice';
 
-type RecordingPhase = 'idle' | 'requesting' | 'recording' | 'transcribing' | 'ready' | 'error';
+export type VoiceRecorderPhase = 'idle' | 'requesting' | 'recording' | 'transcribing' | 'ready' | 'error';
 
 function formatTime(seconds: number): string {
   const minutes = Math.floor(seconds / 60).toString().padStart(2, '0');
@@ -44,24 +44,42 @@ function MicrophoneIcon() {
 export default function VoiceRecorder({
   disabled,
   onTranscript,
+  onPhaseChange,
   resetKey,
+  expanded = false,
 }: {
   disabled: boolean;
   onTranscript: (transcript: string) => void;
+  onPhaseChange?: (phase: VoiceRecorderPhase) => void;
   resetKey: number;
+  expanded?: boolean;
 }) {
-  const [phase, setPhase] = useState<RecordingPhase>('idle');
+  const [phase, setPhase] = useState<VoiceRecorderPhase>('idle');
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
   const [error, setError] = useState('');
   const requestIdRef = useRef(0);
   const streamRef = useRef<MediaStream | null>(null);
   const recorderRef = useRef<MediaRecorder | null>(null);
+  const startButtonRef = useRef<HTMLButtonElement>(null);
+  const stopButtonRef = useRef<HTMLButtonElement>(null);
+  const cancelButtonRef = useRef<HTMLButtonElement>(null);
+  const retryButtonRef = useRef<HTMLButtonElement>(null);
   const chunksRef = useRef<Blob[]>([]);
   const transcriptionRef = useRef<AbortController | null>(null);
   const intervalRef = useRef<number | null>(null);
   const limitTimerRef = useRef<number | null>(null);
   const recordingStartedAtRef = useRef(0);
   const cancelledRef = useRef(false);
+
+  useEffect(() => {
+    onPhaseChange?.(phase);
+  }, [onPhaseChange, phase]);
+
+  useEffect(() => {
+    if (phase === 'requesting' || phase === 'transcribing') cancelButtonRef.current?.focus();
+    if (phase === 'recording') stopButtonRef.current?.focus();
+    if (phase === 'error') retryButtonRef.current?.focus();
+  }, [phase]);
 
   function clearTimers() {
     if (intervalRef.current !== null) window.clearInterval(intervalRef.current);
@@ -96,6 +114,7 @@ export default function VoiceRecorder({
     setElapsedSeconds(0);
     setError('');
     setPhase('idle');
+    window.requestAnimationFrame(() => startButtonRef.current?.focus());
   }
 
   async function transcribeRecording(recording: Blob, requestId: number) {
@@ -235,31 +254,35 @@ export default function VoiceRecorder({
     stopTracks();
   }, []);
 
-  return <div className="echo-voice-recorder">
+  return <div className={`echo-voice-recorder ${expanded ? 'is-expanded' : ''}`}>
     {phase === 'requesting' ? <div className="echo-recorder-status" role="status">
       <span>Waiting for microphone permission…</span>
-      <button type="button" className="echo-composer-text-button" onClick={cancelRecording}>Cancel</button>
+      <button ref={cancelButtonRef} type="button" className="echo-composer-text-button" onClick={cancelRecording}>Cancel</button>
     </div> : null}
-    {phase === 'recording' ? <div className="echo-recorder-status is-recording" role="status" aria-live="off">
-      <span className="echo-recording-dot" aria-hidden="true" />
-      <span>Recording {formatTime(elapsedSeconds)}</span>
-      <button type="button" className="echo-recorder-icon-button" aria-label="Stop voice recording" title="Stop recording" onClick={stopRecording}>
-        <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2" /></svg>
-      </button>
-      <button type="button" className="echo-composer-text-button" onClick={cancelRecording}>Cancel</button>
-    </div> : null}
+    {phase === 'recording' ? <>
+      <span className="echo-visually-hidden" role="status">Recording started. Press Stop to transcribe or Cancel to discard.</span>
+      <div className="echo-recorder-status is-recording" aria-live="off">
+        <span className="echo-recording-dot" aria-hidden="true" />
+        <span>Recording {formatTime(elapsedSeconds)}</span>
+        <button ref={stopButtonRef} type="button" className="echo-recorder-icon-button" aria-label="Stop voice recording" title="Stop recording" onClick={stopRecording}>
+          <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2" /></svg>
+        </button>
+        <button ref={cancelButtonRef} type="button" className="echo-composer-text-button" onClick={cancelRecording}>Cancel</button>
+      </div>
+    </> : null}
     {phase === 'transcribing' ? <div className="echo-recorder-status" role="status">
       <span>Transcribing audio…</span>
-      <button type="button" className="echo-composer-text-button" onClick={cancelRecording}>Cancel</button>
+      <button ref={cancelButtonRef} type="button" className="echo-composer-text-button" onClick={cancelRecording}>Cancel</button>
     </div> : null}
     {phase === 'ready' ? <span className="echo-transcript-ready" role="status">Transcript added. Review and edit before sending.</span> : null}
     {phase === 'error' ? <div className="echo-recorder-error" role="alert">
       <span>{error}</span>
-      <button type="button" className="echo-composer-text-button" onClick={() => void startRecording()}>Try again</button>
+      <button ref={retryButtonRef} type="button" className="echo-composer-text-button" onClick={() => void startRecording()}>Try again</button>
     </div> : null}
     {phase !== 'requesting' && phase !== 'recording' && phase !== 'transcribing' ? <button
       type="button"
       className="echo-recorder-icon-button"
+      ref={startButtonRef}
       aria-label="Start voice recording"
       title="Record a message"
       disabled={disabled}
