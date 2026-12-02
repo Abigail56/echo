@@ -4,6 +4,14 @@ import Link from 'next/link';
 import { useRouter } from 'next/router';
 import Layout from '../components/Layout';
 import { account, auth, isUnauthorizedError } from '../lib/api';
+import {
+  DEFAULT_VOICE_ID,
+  isVoiceId,
+  readVoicePreference,
+  VOICE_OPTIONS,
+  writeVoicePreference,
+  type VoiceId,
+} from '../lib/voice';
 import type { User } from '../types';
 
 export default function SettingsPage() {
@@ -13,6 +21,7 @@ export default function SettingsPage() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const [voicePreference, setVoicePreference] = useState<VoiceId>(DEFAULT_VOICE_ID);
 
   useEffect(() => {
     let active = true;
@@ -30,6 +39,14 @@ export default function SettingsPage() {
     });
     return () => { active = false; };
   }, [router]);
+
+  useEffect(() => {
+    try {
+      setVoicePreference(readVoicePreference());
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Could not load your voice preference.');
+    }
+  }, []);
 
   async function sendPasswordReset() {
     if (!user || busy) return;
@@ -67,6 +84,19 @@ export default function SettingsPage() {
     }
   }
 
+  function updateVoicePreference(value: string) {
+    if (!isVoiceId(value)) return;
+    setError('');
+    setNotice('');
+    try {
+      writeVoicePreference(value);
+      setVoicePreference(value);
+      setNotice('Voice preference saved in this browser.');
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Could not save your voice preference.');
+    }
+  }
+
   return <Layout loggedIn>
     <Head><title>Settings | ECHO</title><meta name="description" content="Manage your ECHO account and privacy." /></Head>
     <main className="echo-page echo-settings-page">
@@ -95,6 +125,19 @@ export default function SettingsPage() {
         <section className="echo-settings-card">
           <span className="echo-overline">APPEARANCE</span><h2>Theme</h2>
           <p>Switch between light and dark themes using the appearance control in the top bar. Your preference is saved in this browser.</p>
+        </section>
+        <section className="echo-settings-card echo-settings-voice">
+          <span className="echo-overline">VOICE</span><h2>Spoken replies</h2>
+          <p>Choose the local neural voice used when you play an ECHO reply. This preference is stored in this browser.</p>
+          <label htmlFor="echo-voice-preference">Voice
+            <select
+              id="echo-voice-preference"
+              value={voicePreference}
+              onChange={event => updateVoicePreference(event.target.value)}
+            >
+              {VOICE_OPTIONS.map(option => <option key={option.id} value={option.id}>{option.name}</option>)}
+            </select>
+          </label>
         </section>
         <section className="echo-settings-card">
           <span className="echo-overline">PLAN</span><h2>Usage and billing</h2>

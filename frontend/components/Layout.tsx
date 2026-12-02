@@ -161,7 +161,7 @@ export default function Layout({ children, loggedIn = false }: { children: React
     </div>;
   }
 
-  return <div className={`shell workspace-shell echo-shell ${menuOpen ? 'menu-open' : ''} ${sidebarCollapsed ? 'sidebar-collapsed' : ''}`}>
+  return <div className={`shell workspace-shell echo-shell ${currentPath === '/chat' ? 'chat-route' : ''} ${menuOpen ? 'menu-open' : ''} ${sidebarCollapsed ? 'sidebar-collapsed' : ''}`}>
     <aside ref={sidebarRef} className={`workspace-sidebar echo-sidebar ${sidebarCollapsed ? 'is-collapsed' : ''}`} id="echo-sidebar" aria-label="Application sidebar" role={menuOpen ? 'dialog' : undefined} aria-modal={menuOpen ? true : undefined}>
       <div className="echo-sidebar-top">
         <Link href="/chat" className="echo-brand" aria-label="ECHO chat">

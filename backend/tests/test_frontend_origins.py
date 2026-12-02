@@ -72,15 +72,21 @@ def test_write_guard_rejects_cookie_authenticated_request_without_origin():
     assert response.status_code == 403
 
 
-@pytest.mark.parametrize("document_path", ["documents", "uploaded-documents"])
-def test_write_guard_allows_multipart_document_uploads(document_path):
+@pytest.mark.parametrize(
+    "path",
+    [
+        "/api/v1/studio/00000000-0000-0000-0000-000000000001/documents",
+        "/api/v1/studio/00000000-0000-0000-0000-000000000001/uploaded-documents",
+        "/api/v1/avatar/transcribe",
+    ],
+)
+def test_write_guard_allows_multipart_document_and_voice_uploads(path):
     import asyncio
     import app.main as main
     from starlette.requests import Request
     from starlette.responses import Response
 
     origin = main.frontend_origins[0]
-    path = f"/api/v1/studio/00000000-0000-0000-0000-000000000001/{document_path}"
     request = Request(
         {
             "type": "http",

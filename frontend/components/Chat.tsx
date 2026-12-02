@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState, type ChangeEvent, type FormEvent, type ReactNode } from 'react';
-import Link from 'next/link';
+import { useEffect, useRef, useState, type ChangeEvent, type FormEvent, type KeyboardEvent, type ReactNode } from 'react';
 import { useRouter } from 'next/router';
 import Voice from './Voice';
+import VoiceRecorder from './VoiceRecorder';
 import { documents, echoes, isUnauthorizedError, tasks } from '../lib/api';
 import type { Message } from '../types';
 
@@ -108,6 +108,8 @@ export default function Chat({ path, name, echoId, conversationId, initialDraft 
   const initialDraftApplied = useRef(false);
   const messageListRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const composerRef = useRef<HTMLTextAreaElement>(null);
+  const [voiceResetKey, setVoiceResetKey] = useState(0);
 
   useEffect(() => {
     if (!echoId) { setMessages([]); setLoading(false); return; }
@@ -143,6 +145,13 @@ export default function Chat({ path, name, echoId, conversationId, initialDraft 
     list.scrollTop = list.scrollHeight;
   }, [messages.length, streamingReply, busy]);
 
+  useEffect(() => {
+    const composer = composerRef.current;
+    if (!composer) return;
+    composer.style.height = 'auto';
+    composer.style.height = `${Math.min(composer.scrollHeight, 160)}px`;
+  }, [draft]);
+
   async function sendMessage(rawMessage: string, retry = false) {
     const message = rawMessage.trim();
     if (!message || busy || loading || deleting || uploadingDocument) return;
@@ -160,6 +169,7 @@ export default function Chat({ path, name, echoId, conversationId, initialDraft 
           },
         ].slice(-200));
         setDraft('');
+        setVoiceResetKey(value => value + 1);
         setFailedMessage('');
         return;
       }
@@ -182,6 +192,7 @@ export default function Chat({ path, name, echoId, conversationId, initialDraft 
       }
       setStreamingReply('');
       setDraft('');
+      setVoiceResetKey(value => value + 1);
       setFailedMessage('');
     } catch (cause) {
       if (isUnauthorizedError(cause)) {
@@ -199,6 +210,26 @@ export default function Chat({ path, name, echoId, conversationId, initialDraft 
   function send(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     void sendMessage(draft);
+  }
+
+  function handleComposerKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
+    if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
+      event.preventDefault();
+      void sendMessage(draft);
+    }
+  }
+
+  function appendTranscript(transcript: string) {
+    setDraft(current => current.trim()
+      ? `${current.replace(/\s+$/, '')}\n${transcript}`
+      : transcript);
+    setNotice('Transcript added. Review and edit it before sending.');
+    window.requestAnimationFrame(() => {
+      const composer = composerRef.current;
+      if (!composer) return;
+      composer.focus();
+      composer.setSelectionRange(composer.value.length, composer.value.length);
+    });
   }
 
   async function confirmTaskProposal(proposal: TaskProposal) {
@@ -296,13 +327,11 @@ export default function Chat({ path, name, echoId, conversationId, initialDraft 
 
   return <section className="chat card chat-v9 echo-chat-card" aria-label={`Chat with ${name}`}>
     <div className="echo-chat-header">
-      <div><div className="echo-chat-heading"><span className="echo-chat-presence" /> Chat with {name} <span className="echo-muted">· AI assistant</span></div>
-        <p>{echoId ? 'Completed AI replies are saved privately. Proposed task actions are saved only after you confirm them.' : 'This public chat is not saved to the ECHO owner’s chat history.'}</p></div>
+      <h1 className="echo-chat-heading">Chat with {name}</h1>
       {echoId && conversationId ? <button className="echo-button echo-button-secondary" type="button" disabled={busy || loading || deleting} onClick={() => void deleteConversation()}>{deleting ? 'Deleting…' : 'Delete chat'}</button> : null}
     </div>
     <div className="echo-chat-tools">
-      {echoId ? <label htmlFor="chat-history-search">Search saved messages<input id="chat-history-search" type="search" value={historySearch} onChange={event => setHistorySearch(event.target.value)} placeholder="Search this ECHO history" /></label> : null}
-      {echoId ? <Link href="/workspace?tab=documents">Add a document to ECHO Brain ↗</Link> : null}
+      {echoId ? <label htmlFor="chat-history-search">Search messages<input id="chat-history-search" type="search" value={historySearch} onChange={event => setHistorySearch(event.target.value)} placeholder="Search this conversation" /></label> : null}
     </div>
     <div ref={messageListRef} className="messages echo-chat-messages" role="log" aria-live="polite" aria-relevant="additions">
       {loading ? <div className="echo-chat-empty" role="status">Loading conversation…</div> : null}
@@ -310,7 +339,10 @@ export default function Chat({ path, name, echoId, conversationId, initialDraft 
       {!loading && messages.length > 0 && !visibleMessages.length ? <div className="echo-chat-empty">No messages match that search.</div> : null}
       {visibleMessages.map((message, index) => <div key={`${message.role}-${index}`} className={`chat-v12-message ${message.role} echo-chat-message`}>
         <div className={`bubble ${message.role}`}>{message.role === 'assistant' ? <MarkdownContent content={message.content} /> : message.content}</div>
-        {message.role === 'assistant' ? <button className="echo-copy-button" type="button" onClick={() => void copyResponse(message.content)}>Copy response</button> : null}
+        {message.role === 'assistant' ? <div className="echo-chat-message-actions">
+          <button className="echo-copy-button" type="button" onClick={() => void copyResponse(message.content)}>Copy response</button>
+          <Voice speakText={message.content} privateChat={Boolean(echoId)} />
+        </div> : null}
         {message.taskProposal ? <section className="echo-task-proposal" aria-label="Task proposal">
           <strong>Proposed task</strong>
           <p>{message.taskProposal.title}</p>
@@ -331,15 +363,11 @@ export default function Chat({ path, name, echoId, conversationId, initialDraft 
         {streamingReply ? <MarkdownContent content={streamingReply} /> : 'Thinking…'}
       </div> : null}
     </div>
-    <p className="echo-attachment-note">Uploaded files are stored as private ECHO Brain knowledge (TXT, MD, PDF or DOCX; up to 2 MB). They are not sent until you ask ECHO about them.</p>
-    {error ? <p className="error" role="alert">{error}</p> : null}
-    {failedMessage ? <button className="echo-button echo-button-secondary echo-retry-button" type="button" disabled={busy} onClick={() => void sendMessage(failedMessage, true)}>Retry response</button> : null}
-    {notice ? <p className="voice-status" role="status">{notice}</p> : null}
-    <Voice
-      onTranscript={setDraft}
-      speakText={[...messages].reverse().find(message => message.role === 'assistant')?.content || ''}
-      privateChat={Boolean(echoId)}
-    />
+    <div className="echo-chat-feedback">
+      {error ? <p className="error" role="alert">{error}</p> : null}
+      {failedMessage ? <button className="echo-button echo-button-secondary echo-retry-button" type="button" disabled={busy} onClick={() => void sendMessage(failedMessage, true)}>Retry response</button> : null}
+      {notice ? <p className="voice-status" role="status">{notice}</p> : null}
+    </div>
     {echoId ? <input
       ref={fileInputRef}
       className="echo-chat-file-input"
@@ -349,11 +377,40 @@ export default function Chat({ path, name, echoId, conversationId, initialDraft 
       onChange={event => void uploadDocument(event)}
     /> : null}
     <form onSubmit={send} className="chat-form echo-chat-form">
-      <input aria-label="Message" autoComplete="off" maxLength={2000} value={draft} onChange={event => setDraft(event.target.value)} placeholder="Ask ECHO anything…" />
-      {echoId ? <button className="echo-button echo-button-secondary" type="button" disabled={busy || loading || deleting || uploadingDocument} onClick={() => fileInputRef.current?.click()} aria-label={uploadingDocument ? 'Uploading private document' : 'Attach private document'}>
-        {uploadingDocument ? 'Adding…' : 'Attach'}
-      </button> : null}
-      <button className="echo-button echo-button-primary" type="submit" disabled={busy || loading || deleting || uploadingDocument || !draft.trim()}>{busy ? 'Sending…' : 'Send'}</button>
+      <textarea
+        ref={composerRef}
+        aria-label="Message"
+        autoComplete="off"
+        maxLength={2000}
+        rows={1}
+        value={draft}
+        onChange={event => setDraft(event.target.value)}
+        onKeyDown={handleComposerKeyDown}
+        placeholder="Message ECHO…"
+      />
+      <div className="echo-composer-controls">
+        {echoId ? <button
+          className="echo-composer-icon-button"
+          type="button"
+          disabled={busy || loading || deleting || uploadingDocument}
+          onClick={() => fileInputRef.current?.click()}
+          aria-label={uploadingDocument ? 'Adding private document' : 'Add a private document to ECHO Brain'}
+          title="Add a private document to ECHO Brain"
+        >
+          {uploadingDocument ? <span className="echo-composer-spinner" aria-hidden="true" /> : <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="m8 12.5 6.7-6.7a3 3 0 0 1 4.2 4.2l-8.5 8.5a5 5 0 0 1-7.1-7.1l8.5-8.5" />
+          </svg>}
+        </button> : null}
+        {echoId ? <VoiceRecorder
+          disabled={busy || loading || deleting || uploadingDocument}
+          onTranscript={appendTranscript}
+          resetKey={voiceResetKey}
+        /> : null}
+        <button className="echo-button echo-button-primary echo-send-button" type="submit" disabled={busy || loading || deleting || uploadingDocument || !draft.trim()} aria-label={busy ? 'Sending message' : 'Send'}>
+          {busy ? 'Sending…' : <>Send <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M5 12h14m-7-7 7 7-7 7" /></svg></>}
+        </button>
+      </div>
     </form>
+    {echoId ? <p className="echo-composer-note">Attachments are added privately to ECHO Brain. They are never sent until you ask ECHO to use them.</p> : null}
   </section>;
 }
