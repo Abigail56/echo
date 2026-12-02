@@ -72,6 +72,43 @@ def test_write_guard_rejects_cookie_authenticated_request_without_origin():
     assert response.status_code == 403
 
 
+@pytest.mark.parametrize("document_path", ["documents", "uploaded-documents"])
+def test_write_guard_allows_multipart_document_uploads(document_path):
+    import asyncio
+    import app.main as main
+    from starlette.requests import Request
+    from starlette.responses import Response
+
+    origin = main.frontend_origins[0]
+    path = f"/api/v1/studio/00000000-0000-0000-0000-000000000001/{document_path}"
+    request = Request(
+        {
+            "type": "http",
+            "asgi": {"version": "3.0"},
+            "http_version": "1.1",
+            "method": "POST",
+            "scheme": "http",
+            "path": path,
+            "raw_path": path.encode(),
+            "query_string": b"",
+            "root_path": "",
+            "headers": [
+                (b"origin", origin.encode()),
+                (b"content-type", b"multipart/form-data; boundary=test"),
+            ],
+            "client": ("testclient", 50000),
+            "server": ("testserver", 80),
+        }
+    )
+
+    async def call_next(_request):
+        return Response(status_code=201)
+
+    response = asyncio.run(main.guard_writes(request, call_next))
+
+    assert response.status_code == 201
+
+
 def test_cors_preflight_allows_liveavatar_preference_put():
     import app.main as main
 
