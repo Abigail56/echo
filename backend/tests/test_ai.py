@@ -59,6 +59,19 @@ def test_chat_distinguishes_provider_rate_limit_from_exhausted_credits(monkeypat
     assert "temporarily rate-limited" in error.detail
 
 
+def test_chat_system_message_discloses_unavailable_integrations():
+    echo = SimpleNamespace(
+        name="Test ECHO",
+        personality="helpful",
+        public_knowledge="",
+        private_knowledge="",
+    )
+    messages = ai._messages_for(echo, ChatRequest(message="Hello"), public=False, additional_knowledge="")
+
+    assert "no live email, calendar, reminder-notification, or visitor-inquiry integration" in messages[0]["content"]
+    assert "ask which one" in messages[0]["content"]
+
+
 def test_chat_uses_local_model_when_provider_credits_are_exhausted(monkeypatch):
     requests = []
 

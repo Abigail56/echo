@@ -21,7 +21,7 @@ export default function Register() {
     setError('');
     try {
       await auth.register({ name: name.trim(), email: email.trim(), password });
-      await router.push('/dashboard');
+      await router.push('/chat');
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Account creation failed. Please try again.');
     } finally {

@@ -28,13 +28,13 @@ function BrandMark() {
 }
 
 const navigation: Array<{ href: string; label: string; icon: IconName }> = [
-  { href: '/dashboard', label: 'Home', icon: 'home' },
   { href: '/chat', label: 'Chat', icon: 'chat' },
   { href: '/brain', label: 'ECHO Brain', icon: 'brain' },
   { href: '/tasks', label: 'Tasks', icon: 'tasks' },
   { href: '/workspace?tab=documents', label: 'Documents', icon: 'workspace' },
-  { href: '/workspace?tab=apps', label: 'Integrations', icon: 'integrations' },
   { href: '/representative', label: 'My Representative', icon: 'person' },
+  { href: '/workspace?tab=apps', label: 'Integrations', icon: 'integrations' },
+  { href: '/dashboard', label: 'Home', icon: 'home' },
 ];
 
 function pageTitle(path: string, query: string): string {
@@ -164,14 +164,14 @@ export default function Layout({ children, loggedIn = false }: { children: React
   return <div className={`shell workspace-shell echo-shell ${menuOpen ? 'menu-open' : ''} ${sidebarCollapsed ? 'sidebar-collapsed' : ''}`}>
     <aside ref={sidebarRef} className={`workspace-sidebar echo-sidebar ${sidebarCollapsed ? 'is-collapsed' : ''}`} id="echo-sidebar" aria-label="Application sidebar" role={menuOpen ? 'dialog' : undefined} aria-modal={menuOpen ? true : undefined}>
       <div className="echo-sidebar-top">
-        <Link href="/dashboard" className="echo-brand" aria-label="ECHO dashboard">
+        <Link href="/chat" className="echo-brand" aria-label="ECHO chat">
           <BrandMark /><span className="echo-brand-name">ECHO</span>
         </Link>
         <button className="echo-collapse-button" type="button" aria-label={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'} aria-expanded={!sidebarCollapsed} onClick={() => setSidebarCollapsed(value => !value)}>
           <Icon name="collapse" />
         </button>
       </div>
-      <Link href="/chat" className="echo-new-chat" title="Start a message with ECHO" onClick={() => setMenuOpen(false)}>
+      <Link href="/chat?new=1" className="echo-new-chat" title="Start a new conversation with ECHO" onClick={() => setMenuOpen(false)}>
         <Icon name="plus" /><span className="echo-link-text">New Chat</span>
       </Link>
       <nav className="sidebar-nav echo-navigation" aria-label="Workspace navigation">

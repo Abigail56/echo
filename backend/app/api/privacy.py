@@ -4,6 +4,7 @@ from uuid import UUID
 from app.core.db import session_dep
 from app.core.auth import current_user
 from app.models.entities import (
+    ChatConversation,
     ChatTurn,
     Connection,
     Conversation,
@@ -70,6 +71,12 @@ def export_account(user:User=Depends(current_user),db:Session=Depends(session_de
         'private_chat_history': [
             item.model_dump(mode='json')
             for item in db.exec(select(ChatTurn).where(ChatTurn.owner_id == user.id)).all()
+        ],
+        'private_chat_conversations': [
+            item.model_dump(mode='json')
+            for item in db.exec(
+                select(ChatConversation).where(ChatConversation.owner_id == user.id)
+            ).all()
         ],
         'tasks': [
             item.model_dump(mode='json')

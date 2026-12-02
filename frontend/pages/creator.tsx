@@ -32,7 +32,7 @@ export default function Creator() {
     setError('');
     try {
       const echo = await echoes.create(data);
-      await router.push(`/dashboard/${echo.id}`);
+      await router.push(`/chat?echoId=${encodeURIComponent(echo.id)}&new=1`);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Could not create your representative.');
     } finally {

@@ -111,12 +111,13 @@ async function streamChat(
   message: string,
   history: Message[],
   onToken: (token: string) => void,
+  conversationId?: string,
 ): Promise<{ reply: string; demo: boolean; sources: Array<{ id: string; title: string }> }> {
   const response = await fetch(`${API_BASE_URL}${path}`, {
     method: 'POST',
     credentials: 'include',
     headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' },
-    body: JSON.stringify({ message, history }),
+    body: JSON.stringify({ message, history, ...(conversationId ? { conversation_id: conversationId } : {}) }),
   });
   if (!response.ok) throw await apiResponseError(response, 'Could not send your message');
   if (!response.body) throw new Error('Streaming is not supported by this browser.');
@@ -184,6 +185,12 @@ export const echoes = {
   chatStream: streamChat,
   history: (id: string) => request<Array<{id:string;user_message:string;assistant_message:string;created_at:string}>>(`/echoes/${encodeURIComponent(id)}/chat/history`),
   clearHistory: (id: string) => request<void>(`/echoes/${encodeURIComponent(id)}/chat/history`, { method: 'DELETE', body: '{}' }),
+  conversations: (id: string) => request<Array<{id:string;title:string;created_at:string;updated_at:string}>>(`/echoes/${encodeURIComponent(id)}/conversations`),
+  createConversation: (id: string) => request<{id:string;title:string;created_at:string;updated_at:string}>(`/echoes/${encodeURIComponent(id)}/conversations`, { method: 'POST', body: '{}' }),
+  conversationHistory: (echoId: string, conversationId: string) =>
+    request<Array<{id:string;user_message:string;assistant_message:string;created_at:string}>>(`/echoes/${encodeURIComponent(echoId)}/conversations/${encodeURIComponent(conversationId)}/history`),
+  removeConversation: (echoId: string, conversationId: string) =>
+    request<void>(`/echoes/${encodeURIComponent(echoId)}/conversations/${encodeURIComponent(conversationId)}`, { method: 'DELETE', body: '{}' }),
 };
 
 export const world = {

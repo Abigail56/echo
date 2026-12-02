@@ -129,7 +129,7 @@ export default function Dashboard() {
     setError('');
     try {
       sessionStorage.setItem(CHAT_INITIAL_DRAFT_KEY, message);
-      await router.push({ pathname: '/chat', query: { echoId: selectedId } });
+      await router.push({ pathname: '/chat', query: { echoId: selectedId, new: '1' } });
     } catch (cause) {
       sessionStorage.removeItem(CHAT_INITIAL_DRAFT_KEY);
       setError(cause instanceof Error ? `Could not prepare your chat: ${cause.message}` : 'Could not open your conversation.');

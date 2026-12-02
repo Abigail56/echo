@@ -5,10 +5,11 @@ ECHO is a Next.js Pages Router + FastAPI + PostgreSQL application for private AI
 ## Active experience
 
 - Email/password accounts with HTTP-only cookie sessions.
-- A responsive workspace for Dashboard, Chat, ECHO Brain, Tasks, Workspace, My Representative, Notifications, and Settings.
-- Private AI chat with saved owner history and knowledge references.
+- A chat-first responsive workspace, with Dashboard as a secondary overview.
+- Owner-scoped, saved chat conversations with independent histories, document and knowledge context, and source references.
 - Owner-managed memories with categories and explicit private/public visibility.
 - Persistent owner-scoped task create, edit, complete, and delete workflows.
+- Review-before-create natural-language task proposals in private chat; task records are saved only after confirmation.
 - Document import and knowledge review; extracted sections are retained, not original file uploads.
 - Representative profile configuration, public profile previews, and account settings.
 - A personal identity and personality that are independent of avatar providers.
@@ -20,7 +21,8 @@ Avatar, meeting, and ECHO World implementations, provider configuration, and dat
 
 - Email, calendar, and connected-app integrations are unavailable; no connected services or events are fabricated.
 - Task reminders, notifications, approvals, and representative inquiry management do not have working backend workflows.
-- Separate chat threads, stop-generation, document preview, and full-text search of original uploaded files are not supported.
+- Stop-generation, document preview, and full-text search of original uploaded files are not supported.
+- Chat task proposals support explicit create/remind phrasing with optional today/tomorrow dates; reminder notifications are not scheduled.
 - Account deletion, payment processing, production monitoring, and a formal production security review remain outstanding.
 - This development release is not ready for public paid usage.
 

@@ -3,16 +3,25 @@ import { expect, test } from '@playwright/test';
 const echoId = 'a4d48a56-20c0-4bfc-8794-7712c3fc97da';
 let taskRecords: Array<Record<string, unknown>> = [];
 let memoryRecords: Array<Record<string, unknown>> = [];
+let documentRecords: Array<Record<string, unknown>> = [];
+let conversationRecords: Array<Record<string, unknown>> = [];
+let chatRequests: Array<Record<string, unknown>> = [];
 let failNextChatResponse = false;
 
 test.beforeEach(async ({ page }) => {
   taskRecords = [];
   memoryRecords = [];
+  documentRecords = [];
+  conversationRecords = [];
+  chatRequests = [];
   failNextChatResponse = false;
   await page.route('**/api/v1/**', async route => {
     const request = route.request();
     const path = new URL(request.url()).pathname;
     if (path.endsWith('/auth/me')) {
+      return route.fulfill({ json: { id: 'user-test', email: 'test@example.com', name: 'Test User' } });
+    }
+    if (path.endsWith('/auth/login') && request.method() === 'POST') {
       return route.fulfill({ json: { id: 'user-test', email: 'test@example.com', name: 'Test User' } });
     }
     if (path.endsWith('/auth/logout') && request.method() === 'POST') {
@@ -28,10 +37,31 @@ test.beforeEach(async ({ page }) => {
         avatar_color: 'cyan', avatar_style: 'orb', is_public: false,
       }] });
     }
-    if (path.endsWith(`/echoes/${echoId}/chat/history`)) {
+    if (path.endsWith(`/echoes/${echoId}/conversations`)) {
+      if (request.method() === 'GET') return route.fulfill({ json: conversationRecords });
+      if (request.method() === 'POST') {
+        const now = new Date().toISOString();
+        const conversation = { id: `conversation-${conversationRecords.length + 1}`, title: 'New chat', created_at: now, updated_at: now };
+        conversationRecords.unshift(conversation);
+        return route.fulfill({ status: 201, json: conversation });
+      }
+    }
+    if (path.includes(`/echoes/${echoId}/conversations/`) && path.endsWith('/history')) {
       return route.fulfill({ json: [] });
     }
+    if (path.includes(`/echoes/${echoId}/conversations/`) && request.method() === 'DELETE') {
+      const conversationId = path.split('/').at(-1);
+      conversationRecords = conversationRecords.filter(conversation => conversation.id !== conversationId);
+      return route.fulfill({ status: 204 });
+    }
     if (path.endsWith(`/echoes/${echoId}/chat`) && request.method() === 'POST') {
+      const body = request.postDataJSON();
+      chatRequests.push(body);
+      const conversation = conversationRecords.find(item => item.id === body.conversation_id);
+      if (conversation?.title === 'New chat') {
+        conversation.title = String(body.message).slice(0, 120);
+        conversation.updated_at = new Date().toISOString();
+      }
       if (request.headers().accept?.includes('text/event-stream')) {
         if (failNextChatResponse) {
           failNextChatResponse = false;
@@ -43,6 +73,14 @@ test.beforeEach(async ({ page }) => {
         });
       }
       return route.fulfill({ json: { reply: 'This is a private ECHO response.', demo: false, sources: [] } });
+    }
+    if (path.endsWith(`/studio/${echoId}/uploaded-documents`)) {
+      if (request.method() === 'GET') return route.fulfill({ json: documentRecords });
+      if (request.method() === 'POST') {
+        const document = { id: `document-${documentRecords.length + 1}`, filename: 'resume.txt', visibility: 'private', content_type: 'text/plain', characters: 42, created_at: new Date().toISOString() };
+        documentRecords.push(document);
+        return route.fulfill({ status: 201, json: document });
+      }
     }
     if (path.endsWith('/tasks')) {
       if (request.method() === 'GET') return route.fulfill({ json: taskRecords });
@@ -92,6 +130,16 @@ test.beforeEach(async ({ page }) => {
   });
 });
 
+test('sign-in lands directly in the chat-first workspace', async ({ page }) => {
+  await page.goto('/login', { waitUntil: 'domcontentloaded' });
+  await page.getByLabel('Email address').fill('test@example.com');
+  await page.getByLabel('Password').fill('test-password-only');
+  await page.getByRole('button', { name: /Sign in/ }).click();
+
+  await expect(page).toHaveURL(/\/chat/);
+  await expect(page.getByRole('heading', { name: 'Chat' })).toBeVisible();
+});
+
 test('dashboard opens a private ECHO chat with the question ready for review', async ({ page }) => {
   await page.goto('/dashboard', { waitUntil: 'domcontentloaded' });
 
@@ -106,6 +154,53 @@ test('dashboard opens a private ECHO chat with the question ready for review', a
   await expect(page.getByText('This is a private ECHO response.')).toBeVisible();
   await expect(page.getByText('Grounded in your ECHO Brain.')).toHaveCSS('font-weight', '700');
   await expect(page.getByText('const answer = 42;')).toBeVisible();
+});
+
+test('new chat creates an isolated conversation and sends its conversation id', async ({ page }) => {
+  await page.goto(`/chat?echoId=${echoId}&new=1`, { waitUntil: 'domcontentloaded' });
+  await expect(page.getByRole('heading', { name: 'Conversations' })).toBeVisible();
+  await expect(page.getByRole('navigation', { name: 'Saved conversations' }).getByRole('button')).toHaveCount(1);
+
+  await page.getByRole('textbox', { name: 'Message' }).fill('What do you know about my experience?');
+  await page.getByRole('button', { name: 'Send' }).click();
+  await expect(page.getByText('This is a private ECHO response.')).toBeVisible();
+  expect(chatRequests).toHaveLength(1);
+  expect(chatRequests[0]?.conversation_id).toBe(conversationRecords[0]?.id);
+  await expect(page.getByRole('navigation', { name: 'Saved conversations' }).getByRole('button').first())
+    .toContainText('What do you know about my experience?');
+
+  await page.getByRole('button', { name: 'Start a new chat' }).click();
+  await expect(page).toHaveURL(/conversationId=conversation-2/);
+  await expect(page.getByRole('navigation', { name: 'Saved conversations' }).getByRole('button')).toHaveCount(2);
+});
+
+test('natural-language task requests require confirmation and save through the task API', async ({ page }) => {
+  await page.goto(`/chat?echoId=${echoId}`, { waitUntil: 'domcontentloaded' });
+  await page.getByRole('textbox', { name: 'Message' }).fill('Remind me to submit my application tomorrow.');
+  await page.getByRole('button', { name: 'Send' }).click();
+
+  await expect(page.getByRole('region', { name: 'Task proposal' })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Task proposal' })).toContainText('Reminder notifications are unavailable');
+  expect(taskRecords).toHaveLength(0);
+  expect(chatRequests).toHaveLength(0);
+  await page.getByRole('button', { name: 'Confirm and create task' }).click();
+
+  await expect(page.getByText(/Task saved: submit my application/)).toBeVisible();
+  expect(taskRecords).toHaveLength(1);
+  expect(taskRecords[0]?.title).toBe('submit my application');
+  expect(taskRecords[0]?.due_at).toBeTruthy();
+});
+
+test('chat uploads documents as private ECHO Brain knowledge', async ({ page }) => {
+  await page.goto(`/chat?echoId=${echoId}`, { waitUntil: 'domcontentloaded' });
+  await page.getByLabel('Choose a private document to upload').setInputFiles({
+    name: 'resume.txt',
+    mimeType: 'text/plain',
+    buffer: Buffer.from('Professional experience and skills.'),
+  });
+
+  await expect(page.getByRole('status')).toContainText('Added "resume.txt" to your private ECHO Brain');
+  expect(documentRecords[0]?.visibility).toBe('private');
 });
 
 test('chat reports failures and retries without duplicating the user message', async ({ page }) => {
@@ -201,6 +296,8 @@ test('main shell exposes Home, Documents, Integrations, and Notifications withou
   await page.goto('/dashboard', { waitUntil: 'domcontentloaded' });
   const navigation = page.getByRole('navigation', { name: 'Workspace navigation' });
   await expect(navigation.getByRole('link', { name: 'Home' })).toBeVisible();
+  const navLabels = await navigation.getByRole('link').allTextContents();
+  expect(navLabels.indexOf('Chat')).toBeLessThan(navLabels.indexOf('ECHO Brain'));
   await expect(navigation.getByRole('link', { name: 'Documents' })).toBeVisible();
   await expect(navigation.getByRole('link', { name: 'Integrations' })).toBeVisible();
   await expect(page.getByRole('link', { name: 'Notifications' })).toBeVisible();

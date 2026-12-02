@@ -20,7 +20,7 @@ export default function Login() {
     setError('');
     try {
       await auth.login({ email, password });
-      await router.push('/dashboard');
+      await router.push('/chat');
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Sign in failed. Please try again.');
     } finally {
