@@ -28,8 +28,9 @@ export default function Dashboard() {
   const [items, setItems] = useState<Echo[]>([]);
   const [selectedId, setSelectedId] = useState('');
   const [draft, setDraft] = useState('');
-  const [todayTasks, setTodayTasks] = useState<TaskRecord[]>([]);
+  const [allTasks, setAllTasks] = useState<TaskRecord[]>([]);
   const [recentActivity, setRecentActivity] = useState<Activity[]>([]);
+  const [greeting, setGreeting] = useState('Hello');
   const [loading, setLoading] = useState(true);
   const [tasksLoading, setTasksLoading] = useState(false);
   const [activityLoading, setActivityLoading] = useState(false);
@@ -54,7 +55,7 @@ export default function Dashboard() {
         const [taskResult] = await Promise.allSettled([tasks.list()]);
         if (!active) return;
         if (taskResult.status === 'fulfilled') {
-          setTodayTasks(taskResult.value.filter(task => !task.completed && isToday(task.due_at)));
+          setAllTasks(taskResult.value);
         } else {
           if (isUnauthorizedError(taskResult.reason)) {
             void router.replace('/login');
@@ -79,6 +80,11 @@ export default function Dashboard() {
     void load();
     return () => { active = false; };
   }, [router]);
+
+  useEffect(() => {
+    const hour = new Date().getHours();
+    setGreeting(hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening');
+  }, []);
 
   useEffect(() => {
     if (!selectedId) {
@@ -114,11 +120,16 @@ export default function Dashboard() {
     event.preventDefault();
     const message = draft.trim();
     if (!selectedId || !message || sending) return;
+    await startChat(message);
+  }
+
+  async function startChat(message: string) {
+    if (!selectedId || sending) return;
     setSending(true);
     setError('');
     try {
       sessionStorage.setItem(CHAT_INITIAL_DRAFT_KEY, message);
-      await router.push({ pathname: '/chat', query: { echoId: selectedId } });
+      await router.push({ pathname: '/chat', query: { echoId: selectedId, new: '1' } });
     } catch (cause) {
       sessionStorage.removeItem(CHAT_INITIAL_DRAFT_KEY);
       setError(cause instanceof Error ? `Could not prepare your chat: ${cause.message}` : 'Could not open your conversation.');
@@ -127,6 +138,8 @@ export default function Dashboard() {
   }
 
   const firstName = user?.name.trim().split(/\s+/)[0] || 'there';
+  const todayTasks = allTasks.filter(task => !task.completed && isToday(task.due_at));
+  const pendingTasks = allTasks.filter(task => !task.completed).slice(0, 4);
 
   return <Layout loggedIn>
     <Head><title>Dashboard | ECHO</title><meta name="description" content="Your personal AI, knowledge, tasks, and everyday workspace." /></Head>
@@ -135,8 +148,8 @@ export default function Dashboard() {
       <section className="echo-welcome">
         <div>
           <span className="echo-overline">YOUR PERSONAL WORKSPACE</span>
-          <h1>Good morning, {firstName}.</h1>
-          <p>What can ECHO help you accomplish today?</p>
+          <h1>{greeting}, {firstName}.</h1>
+          <p>What would you like to accomplish?</p>
         </div>
         <Link className="echo-text-link" href="/representative">Manage your representative <span aria-hidden="true">↗</span></Link>
       </section>
@@ -166,9 +179,14 @@ export default function Dashboard() {
       </section>
 
       <section className="echo-quick-actions" aria-label="Quick actions">
-        <Link href="/tasks?new=1"><span className="echo-quick-icon" aria-hidden="true">＋</span><span><strong>Add a task</strong><small>Capture what’s next</small></span><span className="echo-action-arrow" aria-hidden="true">↗</span></Link>
-        <Link href="/workspace?tab=documents"><span className="echo-quick-icon" aria-hidden="true">↥</span><span><strong>Upload a document</strong><small>Add approved knowledge</small></span><span className="echo-action-arrow" aria-hidden="true">↗</span></Link>
-        <Link href="/brain"><span className="echo-quick-icon" aria-hidden="true">✳</span><span><strong>Teach ECHO</strong><small>Save a useful fact</small></span><span className="echo-action-arrow" aria-hidden="true">↗</span></Link>
+        <button type="button" disabled={!selectedId || sending} onClick={() => void startChat('Help me plan my day around what matters most.')}>
+          <span className="echo-quick-icon" aria-hidden="true">◷</span><span><strong>Plan my day</strong><small>Think through your priorities</small></span><span className="echo-action-arrow" aria-hidden="true">↗</span>
+        </button>
+        <Link href="/tasks?new=1"><span className="echo-quick-icon" aria-hidden="true">＋</span><span><strong>Create a task</strong><small>Capture what’s next</small></span><span className="echo-action-arrow" aria-hidden="true">↗</span></Link>
+        <Link href="/workspace?tab=documents"><span className="echo-quick-icon" aria-hidden="true">↥</span><span><strong>Analyze a document</strong><small>Upload to ECHO Brain</small></span><span className="echo-action-arrow" aria-hidden="true">↗</span></Link>
+        <button type="button" disabled={!selectedId || sending} onClick={() => void startChat('Help me prepare a reply. I will share the message and context.')}>
+          <span className="echo-quick-icon" aria-hidden="true">↗</span><span><strong>Prepare a reply</strong><small>Draft with ECHO’s help</small></span><span className="echo-action-arrow" aria-hidden="true">↗</span>
+        </button>
       </section>
 
       <section className="echo-overview-grid">
@@ -178,10 +196,6 @@ export default function Dashboard() {
             {todayTasks.slice(0, 3).map(task => <li key={task.id}><span className={`echo-priority-dot ${task.priority}`} /><span>{task.title}</span></li>)}
           </ul> : <p className="echo-muted">No tasks due today.</p>}
         </article>
-        <article className="echo-overview-card">
-          <header><div><span className="echo-overline">CALENDAR</span><h2>Upcoming events</h2></div><Link href="/workspace?tab=calendar">Workspace <span aria-hidden="true">↗</span></Link></header>
-          <div className="echo-unavailable-inline"><span className="echo-status-dot" /> Calendar is not connected in this build.</div>
-        </article>
         <article className="echo-overview-card echo-recent-card">
           <header><div><span className="echo-overline">YOUR ECHO</span><h2>Recent activity</h2></div><Link href={selectedEcho ? `/chat?echoId=${encodeURIComponent(selectedEcho.id)}` : '/chat'}>Open Chat <span aria-hidden="true">↗</span></Link></header>
           {activityLoading ? <p className="echo-muted" role="status">Loading recent activity…</p> : activityError ? <p className="echo-inline-error" role="alert">{activityError}</p> : recentActivity.length ? <ul className="echo-activity-list">
@@ -189,12 +203,10 @@ export default function Dashboard() {
           </ul> : <p className="echo-muted">{selectedEcho ? 'Your recent conversations will appear here.' : 'Create an ECHO to start a conversation.'}</p>}
         </article>
         <article className="echo-overview-card">
-          <header><div><span className="echo-overline">PUBLIC PROFILE</span><h2>Inquiries</h2></div><Link href="/representative">Manage <span aria-hidden="true">↗</span></Link></header>
-          <div className="echo-unavailable-inline"><span className="echo-status-dot" /> Public inquiry management is not available yet.</div>
-        </article>
-        <article className="echo-overview-card">
-          <header><div><span className="echo-overline">REVIEW</span><h2>Pending approvals</h2></div><Link href="/representative">Permissions <span aria-hidden="true">↗</span></Link></header>
-          <div className="echo-unavailable-inline"><span className="echo-status-dot" /> Approval workflows are not available in this build.</div>
+          <header><div><span className="echo-overline">UP NEXT</span><h2>Pending tasks</h2></div><Link href="/tasks">View all <span aria-hidden="true">↗</span></Link></header>
+          {tasksLoading ? <p className="echo-muted" role="status">Loading tasks…</p> : tasksError ? <p className="echo-inline-error" role="alert">{tasksError}</p> : pendingTasks.length ? <ul className="echo-task-preview">
+            {pendingTasks.map(task => <li key={task.id}><span className={`echo-priority-dot ${task.priority}`} /><span>{task.title}</span></li>)}
+          </ul> : <p className="echo-muted">You’re all caught up.</p>}
         </article>
       </section>
 

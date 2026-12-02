@@ -59,6 +59,19 @@ def test_chat_distinguishes_provider_rate_limit_from_exhausted_credits(monkeypat
     assert "temporarily rate-limited" in error.detail
 
 
+def test_chat_system_message_discloses_unavailable_integrations():
+    echo = SimpleNamespace(
+        name="Test ECHO",
+        personality="helpful",
+        public_knowledge="",
+        private_knowledge="",
+    )
+    messages = ai._messages_for(echo, ChatRequest(message="Hello"), public=False, additional_knowledge="")
+
+    assert "no live email, calendar, reminder-notification, or visitor-inquiry integration" in messages[0]["content"]
+    assert "ask which one" in messages[0]["content"]
+
+
 def test_chat_uses_local_model_when_provider_credits_are_exhausted(monkeypatch):
     requests = []
 
@@ -207,3 +220,92 @@ def test_explicit_local_engine_does_not_fall_back_to_remote_provider(monkeypatch
 
     assert error.value.status_code == 503
     assert "local ECHO model is not configured" in error.value.detail
+
+
+def test_streaming_chat_yields_provider_tokens(monkeypatch):
+    requests = []
+
+    def handler(request):
+        requests.append(request)
+        return httpx.Response(
+            200,
+            headers={"content-type": "text/event-stream"},
+            content=(
+                b'data: {"choices":[{"delta":{"content":"Hello"}}]}\n\n'
+                b'data: {"choices":[{"delta":{"content":" there."}}]}\n\n'
+                b'data: [DONE]\n\n'
+            ),
+        )
+
+    original_client = httpx.AsyncClient
+
+    def client_factory(*args, **kwargs):
+        return original_client(*args, transport=httpx.MockTransport(handler), **kwargs)
+
+    monkeypatch.setattr(ai.httpx, "AsyncClient", client_factory)
+    monkeypatch.setattr(ai, "settings", lambda: SimpleNamespace(
+        AI_API_KEY="test-key",
+        AI_BASE_URL="https://provider.example/v1",
+        AI_MODEL="test-model",
+        AI_LOCAL_FALLBACK_URL="",
+    ))
+    echo = SimpleNamespace(
+        name="Test ECHO",
+        personality="helpful",
+        public_knowledge="",
+        private_knowledge="",
+    )
+
+    async def collect():
+        return [chunk async for chunk in ai.stream_reply(
+            echo, ChatRequest(message="Hello"), public=False,
+        )]
+
+    assert asyncio.run(collect()) == ["Hello", " there."]
+    assert requests[0].read()
+    assert b'"stream":true' in requests[0].read()
+
+
+def test_streaming_chat_reads_provider_error_before_local_fallback(monkeypatch):
+    requests = []
+
+    def handler(request):
+        requests.append(request)
+        if request.url.host == "provider.example":
+            return httpx.Response(
+                429,
+                json={"error": {"type": "insufficient_quota", "code": "credit_balance_exhausted"}},
+            )
+        return httpx.Response(
+            200,
+            headers={"content-type": "text/event-stream"},
+            content=b'data: {"choices":[{"delta":{"content":"Local reply."}}]}\n\ndata: [DONE]\n\n',
+        )
+
+    original_client = httpx.AsyncClient
+
+    def client_factory(*args, **kwargs):
+        return original_client(*args, transport=httpx.MockTransport(handler), **kwargs)
+
+    monkeypatch.setattr(ai.httpx, "AsyncClient", client_factory)
+    monkeypatch.setattr(ai, "settings", lambda: SimpleNamespace(
+        AI_API_KEY="test-key",
+        AI_BASE_URL="https://provider.example/v1",
+        AI_MODEL="test-model",
+        AI_LOCAL_FALLBACK_URL="http://ollama:11434/v1",
+        AI_LOCAL_FALLBACK_MODEL="qwen2.5:1.5b",
+    ))
+    echo = SimpleNamespace(
+        name="Test ECHO",
+        personality="helpful",
+        public_knowledge="",
+        private_knowledge="",
+    )
+
+    async def collect():
+        return [chunk async for chunk in ai.stream_reply(
+            echo, ChatRequest(message="Hello"), public=False,
+        )]
+
+    assert asyncio.run(collect()) == ["Local reply."]
+    assert [request.url.host for request in requests] == ["provider.example", "ollama"]

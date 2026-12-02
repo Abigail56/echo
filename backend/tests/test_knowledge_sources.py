@@ -8,8 +8,8 @@ from sqlalchemy.pool import StaticPool
 
 import app.api.routes as routes
 from app.api.schemas import ChatRequest, ChatResponse
-from app.core.knowledge import retrieve_approved_knowledge
-from app.models.entities import Echo, Memory, User
+from app.core.knowledge import retrieve_approved_knowledge, retrieve_document_knowledge
+from app.models.entities import Echo, Memory, UploadedDocument, User
 
 
 def make_mem(title, content, visibility="private"):
@@ -52,6 +52,79 @@ def test_context_bounds_apply_to_source_metadata_too():
     result = retrieve_approved_knowledge(records, "RouteBridge", public=False, max_memories=3, max_chars=180)
     assert len(result.context) <= 180
     assert len(result.sources) <= 3
+
+
+def test_document_summary_selects_the_authorized_cv_and_returns_its_source():
+    echo_id = uuid4()
+    owner_id = uuid4()
+    unrelated = UploadedDocument(
+        echo_id=echo_id,
+        owner_id=owner_id,
+        filename="invoice.txt",
+        content_type="text/plain",
+        extracted_text="PRIVATE INVOICE DETAILS",
+    )
+    cv = UploadedDocument(
+        echo_id=echo_id,
+        owner_id=owner_id,
+        filename="resume.pdf",
+        content_type="application/pdf",
+        extracted_text="Professional experience and education.",
+    )
+
+    result = retrieve_document_knowledge(
+        [unrelated, cv], "Summarize the CV I uploaded", public=False,
+    )
+
+    assert "Professional experience and education." in result.context
+    assert "PRIVATE INVOICE DETAILS" not in result.context
+    assert [(source.id, source.title) for source in result.sources] == [(cv.id, "resume.pdf")]
+
+
+def test_document_summary_does_not_guess_when_multiple_documents_are_ambiguous():
+    documents = [
+        UploadedDocument(echo_id=uuid4(), owner_id=uuid4(), filename="notes.txt",
+                         content_type="text/plain", extracted_text="PRIVATE NOTE CONTENT"),
+        UploadedDocument(echo_id=uuid4(), owner_id=uuid4(), filename="draft.md",
+                         content_type="text/markdown", extracted_text="PRIVATE DRAFT CONTENT"),
+    ]
+
+    result = retrieve_document_knowledge(documents, "Summarize the uploaded document", public=False)
+
+    assert "notes.txt" in result.context
+    assert "draft.md" in result.context
+    assert "PRIVATE NOTE CONTENT" not in result.context
+    assert "PRIVATE DRAFT CONTENT" not in result.context
+    assert result.sources == ()
+
+
+def test_document_context_excludes_private_sources_from_public_chat():
+    echo_id = uuid4()
+    owner_id = uuid4()
+    private = UploadedDocument(
+        echo_id=echo_id,
+        owner_id=owner_id,
+        filename="private.txt",
+        visibility="private",
+        content_type="text/plain",
+        extracted_text="RouteBridge confidential project",
+    )
+    public = UploadedDocument(
+        echo_id=echo_id,
+        owner_id=owner_id,
+        filename="public.txt",
+        visibility="public",
+        content_type="text/plain",
+        extracted_text="RouteBridge public project overview",
+    )
+
+    result = retrieve_document_knowledge(
+        [private, public], "Tell me about RouteBridge project", public=True,
+    )
+
+    assert "public project overview" in result.context
+    assert "confidential" not in result.context
+    assert [source.title for source in result.sources] == ["public.txt"]
 
 
 def test_public_chat_exposes_only_selected_public_source_names(monkeypatch):

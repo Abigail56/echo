@@ -1,4 +1,4 @@
-import { FormEvent, useCallback, useEffect, useState } from 'react';
+import { FormEvent, useCallback, useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/router';
 import { isUnauthorizedError, studio } from '../lib/api';
 import DocumentImport from './DocumentImport';
@@ -49,6 +49,15 @@ export default function MemoryPanel({ echoId }: { echoId: string }) {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [libraryRevision, setLibraryRevision] = useState(0);
+  const [createOpen, setCreateOpen] = useState(false);
+  const createDialogRef = useRef<HTMLDialogElement>(null);
+
+  useEffect(() => {
+    const dialog = createDialogRef.current;
+    if (!dialog) return;
+    if (createOpen && !dialog.open) dialog.showModal();
+    if (!createOpen && dialog.open) dialog.close();
+  }, [createOpen]);
 
   const refresh = useCallback(async (): Promise<boolean> => {
     try {
@@ -92,6 +101,7 @@ export default function MemoryPanel({ echoId }: { echoId: string }) {
       setContent('');
       setVisibility('private');
       setCategory('about_me');
+      setCreateOpen(false);
       if (await refresh()) setNotice('Memory saved with your chosen visibility.');
     } catch (cause) {
       if (isUnauthorizedError(cause)) void router.replace('/login');
@@ -148,8 +158,6 @@ export default function MemoryPanel({ echoId }: { echoId: string }) {
     }
   }
 
-  const privateCount = items.filter(item => item.visibility === 'private').length;
-  const publicCount = items.length - privateCount;
   const visibleItems = items.filter(memory => {
     const matchesSearch = `${memory.title} ${memory.content}`.toLowerCase().includes(search.trim().toLowerCase());
     const matchesCategory = categoryFilter === 'all' || (memory.category || 'general') === categoryFilter;
@@ -162,42 +170,29 @@ export default function MemoryPanel({ echoId }: { echoId: string }) {
       <div><span className="echo-overline">KNOWLEDGE / YOUR RULES</span><h2 id="memories-heading">Saved knowledge</h2>
         <p>Add factual information your ECHO may use. Private records stay in your owner chat; public records may be used in visitor conversations. Never store passwords or credentials.</p></div>
     </header>
-    <div className="echo-memory-stats" aria-label="Memory overview">
-      <div><span>Saved records</span><strong>{loading ? '—' : items.length}</strong></div>
-      <div><span>Private</span><strong>{loading ? '—' : privateCount}</strong></div>
-      <div><span>Public</span><strong>{loading ? '—' : publicCount}</strong></div>
-    </div>
     {error ? <p className="error" role="alert">{error}</p> : null}
     {notice ? <p className="voice-status" role="status">{notice}</p> : null}
 
     <DocumentImport echoId={echoId} onImported={refresh} />
     <DocumentLibrary echoId={echoId} revision={libraryRevision} onChanged={async () => { await refresh(); }} />
-    <div className="echo-memory-layout">
-      <form className="form echo-memory-create" onSubmit={event => void add(event)}>
-        <div><span className="echo-overline">ADD KNOWLEDGE</span><h3>Teach your ECHO</h3><p>Write a specific fact, preference, goal, or instruction.</p></div>
-        <label>Memory title<input required minLength={2} maxLength={120} value={title} onChange={event => setTitle(event.target.value)} placeholder="e.g. Portfolio projects" /></label>
-        <label>Information<textarea required minLength={2} maxLength={5000} rows={5} value={content} onChange={event => setContent(event.target.value)} placeholder="Write the knowledge here…" /></label>
-        <label>Category<select value={category} onChange={event => setCategory(event.target.value as MemoryCategory)}>
-          {categories.map(item => <option key={item.value} value={item.value}>{item.label}</option>)}
-        </select></label>
-        <label>Visibility<select value={visibility} onChange={event => setVisibility(event.target.value as MemoryVisibility)}>
-          <option value="private">Private — owner chat only</option><option value="public">Public — approved for visitors</option>
-        </select></label>
-        {visibility === 'public' ? <p className="echo-privacy-note is-public">Public knowledge may be included in replies to visitors. Only publish information you are comfortable sharing.</p> : <p className="echo-privacy-note">Private knowledge is only available to your owner chat, never public ECHO chat.</p>}
-        <button className="echo-button echo-button-primary" type="submit" disabled={busy}>{busy ? 'Saving…' : 'Save knowledge'}</button>
-      </form>
-
-      <div className="echo-memory-library">
-        <div className="echo-memory-library-heading"><div><span className="echo-overline">YOUR KNOWLEDGE</span><h3>Review and organize</h3></div><span>{loading ? 'Loading…' : `${items.length} saved`}</span></div>
+    <div className="echo-memory-library">
+      <div className="echo-memory-library-heading">
+        <div><span className="echo-overline">YOUR KNOWLEDGE</span><h3>Review and organize</h3></div>
+        <button className="echo-button echo-button-primary" type="button" onClick={() => setCreateOpen(true)}>Teach ECHO</button>
+      </div>
+      <div className="echo-brain-library-layout">
+        <nav className="echo-category-navigation" aria-label="Knowledge categories">
+          <button type="button" aria-pressed={categoryFilter === 'all'} onClick={() => setCategoryFilter('all')}>All knowledge <span>{items.length}</span></button>
+          {categories.map(item => <button key={item.value} type="button" aria-pressed={categoryFilter === item.value} onClick={() => setCategoryFilter(item.value)}>
+            {item.label}<span>{items.filter(memory => (memory.category || 'general') === item.value).length}</span>
+          </button>)}
+        </nav>
+        <div className="echo-memory-results">
         <div className="echo-memory-filters">
           <label>Search knowledge<input type="search" value={search} onChange={event => setSearch(event.target.value)} placeholder="Search title or content" /></label>
           <label>Visibility<select value={visibilityFilter} onChange={event => setVisibilityFilter(event.target.value as MemoryVisibility | 'all')}>
             <option value="all">All visibility</option><option value="private">Private</option><option value="public">Public</option>
           </select></label>
-        </div>
-        <div className="echo-category-filters" role="group" aria-label="Filter by knowledge category">
-          <button type="button" aria-pressed={categoryFilter === 'all'} onClick={() => setCategoryFilter('all')}>All categories</button>
-          {categories.map(item => <button key={item.value} type="button" aria-pressed={categoryFilter === item.value} onClick={() => setCategoryFilter(item.value)}>{item.label}</button>)}
         </div>
         {loading ? <p className="echo-empty-message" role="status">Loading saved knowledge…</p> : null}
         {!loading && !items.length && !error ? <div className="echo-empty-message"><strong>Nothing saved yet.</strong><p>Your approved records and imported sections will appear here.</p></div> : null}
@@ -225,7 +220,30 @@ export default function MemoryPanel({ echoId }: { echoId: string }) {
             </>}
           </article>)}
         </div>
+        </div>
       </div>
     </div>
+    <dialog
+      ref={createDialogRef}
+      className="echo-memory-dialog"
+      aria-labelledby="teach-echo-heading"
+      onClose={() => setCreateOpen(false)}
+    >
+      <form className="form echo-memory-create" onSubmit={event => void add(event)}>
+        <header><div><span className="echo-overline">ADD KNOWLEDGE</span><h3 id="teach-echo-heading">Teach your ECHO</h3><p>Write a specific fact, preference, goal, or instruction.</p></div>
+          <button className="echo-dialog-close" type="button" aria-label="Close knowledge form" onClick={() => setCreateOpen(false)}>×</button>
+        </header>
+        <label>Memory title<input required minLength={2} maxLength={120} value={title} onChange={event => setTitle(event.target.value)} placeholder="e.g. Portfolio projects" /></label>
+        <label>Information<textarea required minLength={2} maxLength={5000} rows={5} value={content} onChange={event => setContent(event.target.value)} placeholder="Write the knowledge here…" /></label>
+        <label>Category<select value={category} onChange={event => setCategory(event.target.value as MemoryCategory)}>
+          {categories.map(item => <option key={item.value} value={item.value}>{item.label}</option>)}
+        </select></label>
+        <label>Visibility<select value={visibility} onChange={event => setVisibility(event.target.value as MemoryVisibility)}>
+          <option value="private">Private — owner chat only</option><option value="public">Public — approved for visitors</option>
+        </select></label>
+        {visibility === 'public' ? <p className="echo-privacy-note is-public">Public knowledge may be included in replies to visitors. Only publish information you are comfortable sharing.</p> : <p className="echo-privacy-note">Private knowledge is only available to your owner chat, never public ECHO chat.</p>}
+        <button className="echo-button echo-button-primary" type="submit" disabled={busy}>{busy ? 'Saving…' : 'Save knowledge'}</button>
+      </form>
+    </dialog>
   </section>;
 }

@@ -53,6 +53,7 @@ class ChatMessage(BaseModel):
 class ChatRequest(BaseModel):
     message: str = Field(min_length=1, max_length=2000)
     history: list[ChatMessage] = Field(default_factory=list, max_length=12)
+    conversation_id: UUID | None = None
     engine: Literal["default", "local"] = "default"
 class KnowledgeSourceOut(BaseModel):
     id: UUID

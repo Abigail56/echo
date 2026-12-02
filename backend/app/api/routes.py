@@ -2,14 +2,16 @@ from uuid import UUID
 from datetime import datetime, timezone
 from email.message import EmailMessage
 import hashlib
+import json
 import logging
+import re
 import secrets
 import smtplib
 import ssl
 import time
 from urllib.parse import urlencode
 from pydantic import BaseModel, EmailStr, Field, field_validator
-from fastapi.responses import Response as FastAPIResponse
+from fastapi.responses import Response as FastAPIResponse, StreamingResponse
 from fastapi import APIRouter, Depends, File, HTTPException, Request, Response, UploadFile
 from sqlalchemy import delete
 from sqlmodel import Session, select
@@ -17,11 +19,11 @@ from app.core.db import session_dep
 from app.core.auth import current_user, hash_password, verify_password, token_for
 from app.core.config import secure_cookie_for_origin, settings
 from app.core.limit import limit
-from app.core.ai import reply
-from app.core.knowledge import relevant_document_context
-from app.core.knowledge import retrieve_approved_knowledge, followup_retrieval_query
+from app.core.ai import reply, stream_reply
+from app.core.knowledge import retrieve_approved_knowledge, retrieve_document_knowledge, followup_retrieval_query
 from app.services.local_voice import synthesize_speech, transcribe_audio
 from app.models.entities import (
+    ChatConversation,
     ChatTurn,
     Conversation,
     Echo,
@@ -29,6 +31,7 @@ from app.models.entities import (
     Memory,
     PasswordResetToken,
     UploadedDocument,
+    Task,
     Usage,
     User,
 )
@@ -332,6 +335,10 @@ def delete_echo(echo_id: UUID, user: User = Depends(current_user), db: Session =
     for document in db.exec(select(KnowledgeDocument).where(KnowledgeDocument.echo_id == echo_id)).all(): db.delete(document)
     for document in db.exec(select(UploadedDocument).where(UploadedDocument.echo_id == echo_id)).all(): db.delete(document)
     for turn in db.exec(select(ChatTurn).where(ChatTurn.echo_id == echo_id)).all(): db.delete(turn)
+    for chat_conversation in db.exec(
+        select(ChatConversation).where(ChatConversation.echo_id == echo_id)
+    ).all():
+        db.delete(chat_conversation)
     for convo in db.exec(select(Conversation).where((Conversation.requester_echo_id == echo_id) | (Conversation.recipient_echo_id == echo_id))).all(): db.delete(convo)
     db.delete(echo); db.commit()
 
@@ -354,16 +361,121 @@ def owner_chat_history(echo_id: UUID, user: User = Depends(current_user),
     return [turn.model_dump(mode="json") for turn in reversed(turns)]
 
 
+def _owned_chat_conversation(echo_id: UUID, conversation_id: UUID, user: User, db: Session) -> ChatConversation:
+    conversation = db.exec(
+        select(ChatConversation).where(
+            ChatConversation.id == conversation_id,
+            ChatConversation.echo_id == echo_id,
+            ChatConversation.owner_id == user.id,
+        )
+    ).first()
+    if not conversation:
+        raise HTTPException(status_code=404, detail="Chat conversation not found")
+    return conversation
+
+
+def _task_context_for_question(user_id: UUID, question: str, db: Session) -> tuple[str, list[KnowledgeSourceOut]]:
+    asks_for_tasks = bool(
+        re.search(r"\b(?:task|tasks|reminder|reminders)\b", question, re.IGNORECASE)
+        and re.search(
+            r"\b(?:what|show|list|find|check|which|do|are|have|upcoming|due|open|pending|overdue)\b",
+            question,
+            re.IGNORECASE,
+        )
+    )
+    if not asks_for_tasks:
+        return "", []
+
+    saved_tasks = db.exec(
+        select(Task)
+        .where(Task.owner_id == user_id)
+        .order_by(Task.completed, Task.due_at, Task.created_at.desc())
+        .limit(50)
+    ).all()
+    if not saved_tasks:
+        return "The user's saved task list is empty.", []
+
+    lines = ["Owner's saved tasks (authoritative current records):"]
+    for task in saved_tasks:
+        status = "completed" if task.completed else "open"
+        due = task.due_at.isoformat() if task.due_at else "no due date"
+        lines.append(f"- {task.title} | {status} | due: {due} | priority: {task.priority}")
+    if re.search(r"\breminders?\b", question, re.IGNORECASE):
+        lines.append("Reminder notifications are not configured; a task due date is not a scheduled notification.")
+    sources = [KnowledgeSourceOut(id=task.id, title=f"Task: {task.title}") for task in saved_tasks]
+    return "\n".join(lines), sources
+
+
+@router.get("/echoes/{echo_id}/conversations")
+def owner_chat_conversations(echo_id: UUID, user: User = Depends(current_user),
+                             db: Session = Depends(session_dep)):
+    owned(echo_id, user, db)
+    conversations = db.exec(
+        select(ChatConversation)
+        .where(ChatConversation.echo_id == echo_id, ChatConversation.owner_id == user.id)
+        .order_by(ChatConversation.updated_at.desc(), ChatConversation.id.desc())
+        .limit(100)
+    ).all()
+    return [conversation.model_dump(mode="json") for conversation in conversations]
+
+
+@router.post("/echoes/{echo_id}/conversations", status_code=201)
+def create_chat_conversation(echo_id: UUID, user: User = Depends(current_user),
+                             db: Session = Depends(session_dep)):
+    owned(echo_id, user, db)
+    conversation = ChatConversation(echo_id=echo_id, owner_id=user.id)
+    db.add(conversation)
+    db.commit()
+    db.refresh(conversation)
+    return conversation.model_dump(mode="json")
+
+
+@router.get("/echoes/{echo_id}/conversations/{conversation_id}/history")
+def chat_conversation_history(echo_id: UUID, conversation_id: UUID,
+                              user: User = Depends(current_user),
+                              db: Session = Depends(session_dep)):
+    owned(echo_id, user, db)
+    conversation = _owned_chat_conversation(echo_id, conversation_id, user, db)
+    turns = db.exec(
+        select(ChatTurn)
+        .where(ChatTurn.conversation_id == conversation.id)
+        .order_by(ChatTurn.created_at, ChatTurn.id)
+        .limit(100)
+    ).all()
+    return [turn.model_dump(mode="json") for turn in turns]
+
+
+@router.delete("/echoes/{echo_id}/conversations/{conversation_id}", status_code=204)
+def delete_chat_conversation(echo_id: UUID, conversation_id: UUID,
+                             user: User = Depends(current_user),
+                             db: Session = Depends(session_dep)):
+    owned(echo_id, user, db)
+    conversation = _owned_chat_conversation(echo_id, conversation_id, user, db)
+    for turn in db.exec(
+        select(ChatTurn).where(ChatTurn.conversation_id == conversation.id)
+    ).all():
+        db.delete(turn)
+    db.delete(conversation)
+    db.commit()
+
+
 @router.delete("/echoes/{echo_id}/chat/history", status_code=204)
 def clear_owner_chat_history(echo_id: UUID, user: User = Depends(current_user),
                              db: Session = Depends(session_dep)):
     owned(echo_id, user, db)
     for turn in db.exec(select(ChatTurn).where(ChatTurn.echo_id == echo_id, ChatTurn.owner_id == user.id)).all():
         db.delete(turn)
+    for conversation in db.exec(
+        select(ChatConversation).where(
+            ChatConversation.echo_id == echo_id,
+            ChatConversation.owner_id == user.id,
+        )
+    ).all():
+        db.delete(conversation)
     db.commit()
 
 
-@router.post("/echoes/{echo_id}/chat", response_model=ChatResponse)
+@router.post("/echoes/{echo_id}/chat", response_model=None)
 async def private_chat(echo_id: UUID, body: ChatRequest, request: Request,
     user: User = Depends(current_user), db: Session = Depends(session_dep)):
     limit(request, "chat-private", 30, 3600)
@@ -371,10 +483,13 @@ async def private_chat(echo_id: UUID, body: ChatRequest, request: Request,
     period = datetime.now(timezone.utc).strftime('%Y-%m')
     usage = db.exec(select(Usage).where(Usage.user_id == user.id, Usage.period == period)).first()
     if usage and usage.chat_count >= 100: raise HTTPException(429, 'Monthly free chat limit reached')
+    chat_conversation = _get_private_chat_conversation(
+        echo_id, user, db, body.conversation_id,
+    )
     approved = db.exec(select(Memory).where(Memory.echo_id == echo_id)).all()
     # Use persisted owner history instead of untrusted client-authored assistant turns.
     previous = db.exec(
-        select(ChatTurn).where(ChatTurn.echo_id == echo_id, ChatTurn.owner_id == user.id)
+        select(ChatTurn).where(ChatTurn.conversation_id == chat_conversation.id)
         .order_by(ChatTurn.created_at.desc(), ChatTurn.id.desc()).limit(4)
     ).all()
     trusted_history = []
@@ -393,12 +508,44 @@ async def private_chat(echo_id: UUID, body: ChatRequest, request: Request,
             UploadedDocument.owner_id == user.id,
         )
     ).all()
-    document_context = relevant_document_context(
+    document_retrieval = retrieve_document_knowledge(
         documents, retrieval_question, public=False,
     )
+    task_context, task_sources = _task_context_for_question(user.id, body.message, db)
     context = "\n".join(
-        part for part in (retrieval.context, document_context) if part
+        part for part in (document_retrieval.context, task_context, retrieval.context) if part
     )
+    sources = [*document_retrieval.sources, *task_sources, *retrieval.sources]
+    if "text/event-stream" in request.headers.get("accept", ""):
+        async def events():
+            chunks = []
+            try:
+                async for chunk in stream_reply(
+                    echo,
+                    ChatRequest(message=body.message, history=trusted_history, engine=body.engine),
+                    public=False,
+                    additional_knowledge=context,
+                ):
+                    chunks.append(chunk)
+                    yield f"data: {json.dumps({'token': chunk}, ensure_ascii=False)}\n\n"
+                answer = "".join(chunks)
+                response = ChatResponse(
+                    reply=answer,
+                    demo=False,
+                    sources=[KnowledgeSourceOut(id=source.id, title=source.title) for source in sources],
+                )
+                _persist_private_chat(
+                    db, echo, user, usage, chat_conversation, body.message, response.reply, period,
+                )
+                yield f"data: {json.dumps({'done': True, 'demo': response.demo, 'sources': [source.model_dump(mode='json') for source in response.sources]})}\n\n"
+            except HTTPException as error:
+                yield f"data: {json.dumps({'error': error.detail}, ensure_ascii=False)}\n\n"
+
+        return StreamingResponse(
+            events(),
+            media_type="text/event-stream",
+            headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+        )
     response = await reply(
         echo, ChatRequest(
             message=body.message,
@@ -409,28 +556,69 @@ async def private_chat(echo_id: UUID, body: ChatRequest, request: Request,
     )
     response.sources = [
         KnowledgeSourceOut(id=source.id, title=source.title)
-        for source in retrieval.sources
+        for source in sources
     ]
-    if not usage: usage = Usage(user_id=user.id, period=period)
+    _persist_private_chat(
+        db, echo, user, usage, chat_conversation, body.message, response.reply, period,
+    )
+    return response
+
+
+def _get_private_chat_conversation(
+    echo_id: UUID,
+    user: User,
+    db: Session,
+    conversation_id: UUID | None,
+) -> ChatConversation:
+    if conversation_id is not None:
+        return _owned_chat_conversation(echo_id, conversation_id, user, db)
+    conversation = db.exec(
+        select(ChatConversation)
+        .where(ChatConversation.echo_id == echo_id, ChatConversation.owner_id == user.id)
+        .order_by(ChatConversation.updated_at.desc(), ChatConversation.id.desc())
+    ).first()
+    if conversation:
+        return conversation
+    conversation = ChatConversation(echo_id=echo_id, owner_id=user.id)
+    db.add(conversation)
+    db.flush()
+    return conversation
+
+
+def _persist_private_chat(
+    db: Session,
+    echo: Echo,
+    user: User,
+    usage: Usage | None,
+    conversation: ChatConversation,
+    message: str,
+    answer: str,
+    period: str,
+) -> None:
+    if not usage:
+        usage = Usage(user_id=user.id, period=period)
     usage.chat_count += 1
     db.add(usage)
     db.add(ChatTurn(
-        echo_id=echo_id, owner_id=user.id,
-        user_message=body.message, assistant_message=response.reply[:8000],
+        echo_id=echo.id, owner_id=user.id,
+        conversation_id=conversation.id,
+        user_message=message, assistant_message=answer[:8000],
     ))
+    if conversation.title == "New chat":
+        conversation.title = message.strip()[:120] or "New chat"
+    conversation.updated_at = datetime.now(timezone.utc)
+    db.add(conversation)
     db.flush()
-    # Retain at most 100 completed exchanges for this owner and ECHO.
     old_turns = db.exec(
-        select(ChatTurn).where(ChatTurn.echo_id == echo_id, ChatTurn.owner_id == user.id)
+        select(ChatTurn).where(ChatTurn.conversation_id == conversation.id)
         .order_by(ChatTurn.created_at.desc(), ChatTurn.id.desc()).offset(100)
     ).all()
     for old_turn in old_turns:
         db.delete(old_turn)
     db.commit()
-    return response
 
 
-@router.post("/public/{handle}/chat", response_model=ChatResponse)
+@router.post("/public/{handle}/chat", response_model=None)
 async def public_chat(handle: str, body: ChatRequest, request: Request, db: Session = Depends(session_dep)):
     limit(request, "chat-public", 20, 3600)
     echo = db.exec(select(Echo).where(Echo.handle == handle, Echo.is_public == True)).first()
@@ -446,12 +634,36 @@ async def public_chat(handle: str, body: ChatRequest, request: Request, db: Sess
     prior_questions = [message.content for message in body.history if message.role == 'user']
     retrieval_question = followup_retrieval_query(body.message, prior_questions)
     retrieval = retrieve_approved_knowledge(approved, retrieval_question, public=True)
-    document_context = relevant_document_context(
+    document_retrieval = retrieve_document_knowledge(
         public_uploads, retrieval_question, public=True,
     )
     context = "\n".join(
-        part for part in (retrieval.context, document_context) if part
+        part for part in (document_retrieval.context, retrieval.context) if part
     )
+    available_sources = [*document_retrieval.sources, *retrieval.sources]
+    if "text/event-stream" in request.headers.get("accept", ""):
+        async def events():
+            try:
+                async for chunk in stream_reply(
+                    echo,
+                    ChatRequest(message=body.message, history=body.history, engine=body.engine),
+                    public=True,
+                    additional_knowledge=context,
+                ):
+                    yield f"data: {json.dumps({'token': chunk}, ensure_ascii=False)}\n\n"
+                source_outputs = [
+                    KnowledgeSourceOut(id=source.id, title=source.title)
+                    for source in available_sources
+                ]
+                yield f"data: {json.dumps({'done': True, 'demo': False, 'sources': [source.model_dump(mode='json') for source in source_outputs]})}\n\n"
+            except HTTPException as error:
+                yield f"data: {json.dumps({'error': error.detail}, ensure_ascii=False)}\n\n"
+
+        return StreamingResponse(
+            events(),
+            media_type="text/event-stream",
+            headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+        )
     response = await reply(
         echo,
         ChatRequest(message=body.message, history=body.history),
@@ -460,6 +672,6 @@ async def public_chat(handle: str, body: ChatRequest, request: Request, db: Sess
     )
     response.sources = [
         KnowledgeSourceOut(id=source.id, title=source.title)
-        for source in retrieval.sources
+        for source in available_sources
     ]
     return response

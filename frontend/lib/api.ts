@@ -105,6 +105,64 @@ export async function request<T>(path: string, init: RequestInit = {}): Promise<
   if (response.status === 204) return undefined as T;
   return response.json();
 }
+
+async function streamChat(
+  path: string,
+  message: string,
+  history: Message[],
+  onToken: (token: string) => void,
+  conversationId?: string,
+): Promise<{ reply: string; demo: boolean; sources: Array<{ id: string; title: string }> }> {
+  const response = await fetch(`${API_BASE_URL}${path}`, {
+    method: 'POST',
+    credentials: 'include',
+    headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' },
+    body: JSON.stringify({ message, history, ...(conversationId ? { conversation_id: conversationId } : {}) }),
+  });
+  if (!response.ok) throw await apiResponseError(response, 'Could not send your message');
+  if (!response.body) throw new Error('Streaming is not supported by this browser.');
+
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = '';
+  let reply = '';
+  let result: { demo: boolean; sources: Array<{ id: string; title: string }> } | undefined;
+
+  function consume(block: string) {
+    const data = block.split('\n').filter(line => line.startsWith('data:')).map(line => line.slice(5).trim()).join('\n');
+    if (!data) return;
+    const event = JSON.parse(data) as {
+      token?: string;
+      done?: boolean;
+      demo?: boolean;
+      sources?: Array<{ id: string; title: string }>;
+      error?: string;
+    };
+    if (event.error) throw new Error(event.error);
+    if (typeof event.token === 'string') {
+      reply += event.token;
+      onToken(event.token);
+    }
+    if (event.done) result = { demo: event.demo === true, sources: event.sources || [] };
+  }
+
+  try {
+    while (true) {
+      const { value, done } = await reader.read();
+      buffer += decoder.decode(value, { stream: !done }).replace(/\r\n/g, '\n');
+      const blocks = buffer.split('\n\n');
+      buffer = blocks.pop() || '';
+      for (const block of blocks) consume(block);
+      if (done) break;
+    }
+    if (buffer.trim()) consume(buffer);
+  } finally {
+    reader.releaseLock();
+  }
+  if (!result) throw new Error('The AI response ended before it was complete.');
+  return { reply, ...result };
+}
+
 export const auth = {
   me: (init?: RequestInit) => request<User>('/auth/me', init),
   register: (body: { name: string; email: string; password: string }) => request<User>('/auth/register', { method: 'POST', body: JSON.stringify(body) }),
@@ -124,8 +182,15 @@ export const echoes = {
   remove: (id: string) => request<void>(`/echoes/${id}`, { method: 'DELETE', body: '{}' }),
   public: (handle: string) => request<PublicEcho>(`/public/${encodeURIComponent(handle)}`),
   chat: (path: string, message: string, history: Message[], signal?: AbortSignal) => request<{ reply: string; demo: boolean; sources?: Array<{id:string;title:string}> }>(path, { method: 'POST', body: JSON.stringify({ message, history }), signal }),
+  chatStream: streamChat,
   history: (id: string) => request<Array<{id:string;user_message:string;assistant_message:string;created_at:string}>>(`/echoes/${encodeURIComponent(id)}/chat/history`),
   clearHistory: (id: string) => request<void>(`/echoes/${encodeURIComponent(id)}/chat/history`, { method: 'DELETE', body: '{}' }),
+  conversations: (id: string) => request<Array<{id:string;title:string;created_at:string;updated_at:string}>>(`/echoes/${encodeURIComponent(id)}/conversations`),
+  createConversation: (id: string) => request<{id:string;title:string;created_at:string;updated_at:string}>(`/echoes/${encodeURIComponent(id)}/conversations`, { method: 'POST', body: '{}' }),
+  conversationHistory: (echoId: string, conversationId: string) =>
+    request<Array<{id:string;user_message:string;assistant_message:string;created_at:string}>>(`/echoes/${encodeURIComponent(echoId)}/conversations/${encodeURIComponent(conversationId)}/history`),
+  removeConversation: (echoId: string, conversationId: string) =>
+    request<void>(`/echoes/${encodeURIComponent(echoId)}/conversations/${encodeURIComponent(conversationId)}`, { method: 'DELETE', body: '{}' }),
 };
 
 export const world = {

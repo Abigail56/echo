@@ -82,11 +82,21 @@ class UploadedDocument(SQLModel, table=True):
     created_at: datetime = Field(default_factory=now)
 
 
+class ChatConversation(SQLModel, table=True):
+    id: UUID = Field(default_factory=uuid4, primary_key=True)
+    echo_id: UUID = Field(foreign_key="echo.id", index=True)
+    owner_id: UUID = Field(foreign_key="user.id", index=True)
+    title: str = Field(default="New chat", max_length=120)
+    created_at: datetime = Field(default_factory=now)
+    updated_at: datetime = Field(default_factory=now, index=True)
+
+
 class ChatTurn(SQLModel, table=True):
     """A successfully completed, private owner/ECHO exchange."""
     id: UUID = Field(default_factory=uuid4, primary_key=True)
     echo_id: UUID = Field(foreign_key="echo.id", index=True)
     owner_id: UUID = Field(foreign_key="user.id", index=True)
+    conversation_id: UUID | None = Field(default=None, foreign_key="chatconversation.id", index=True)
     user_message: str = Field(max_length=2000)
     assistant_message: str = Field(max_length=8000)
     created_at: datetime = Field(default_factory=now, index=True)
